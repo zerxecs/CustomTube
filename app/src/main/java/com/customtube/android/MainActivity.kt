@@ -2,6 +2,12 @@ package com.customtube.android
 
 import android.content.Context
 import android.os.Bundle
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.delay
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -36,7 +42,8 @@ private val Green = Color(0xFF53C78A)
 
 data class DemoVideo(
     val id: String, val title: String, val channel: String, val description: String,
-    val views: String, val age: String, val duration: String, val category: String, val color: Color
+    val views: String, val age: String, val duration: String, val category: String, val color: Color,
+    val videoId: String = "", val thumbnailUrl: String = ""
 )
 
 private val demoVideos = listOf(
@@ -63,6 +70,7 @@ class MainActivity : ComponentActivity() {
                     prefs.getBoolean("filter_channel", true),
                     prefs.getBoolean("filter_description", true),
                     prefs.getBoolean("partial_matching", false),
+                    prefs.getString("youtube_api_key", "").orEmpty(),
                     prefs
                 ) { words, title, channel, description, partial ->
                     prefs.edit()
@@ -96,6 +104,7 @@ private fun CustomTubeApp(
     initialChannel: Boolean,
     initialDescription: Boolean,
     initialPartial: Boolean,
+    initialApiKey: String,
     ownerPrefs: android.content.SharedPreferences,
     onSave: (List<String>, Boolean, Boolean, Boolean, Boolean) -> Unit
 ) {
@@ -107,6 +116,10 @@ private fun CustomTubeApp(
     var tab by remember { mutableStateOf("Home") }
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
+    var apiKey by remember { mutableStateOf(initialApiKey) }
+    var remoteVideos by remember { mutableStateOf<List<DemoVideo>>(emptyList()) }
+    var apiLoading by remember { mutableStateOf(false) }
+    var apiError by remember { mutableStateOf("") }
     var selectedVideo by remember { mutableStateOf<DemoVideo?>(null) }
     var showOwnerGate by remember { mutableStateOf(false) }
     var ownerPin by remember { mutableStateOf("") }
@@ -116,12 +129,31 @@ private fun CustomTubeApp(
     var termsTapCount by remember { mutableIntStateOf(0) }
 
     val rules = FilterRules(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
-    val filtered = demoVideos.filter { video ->
+    LaunchedEffect(apiKey, tab, query) {
+        if (apiKey.isBlank() || tab !in listOf("Home", "Search")) {
+            apiLoading = false
+            if (apiKey.isBlank()) remoteVideos = emptyList()
+            return@LaunchedEffect
+        }
+        if (tab == "Search" && query.isNotBlank()) delay(400)
+        apiLoading = true
+        apiError = ""
+        try {
+            remoteVideos = YouTubeDataApi.load(apiKey, if (tab == "Search") query.trim() else "")
+        } catch (error: Exception) {
+            apiError = error.message ?: "Unable to load YouTube videos."
+            remoteVideos = emptyList()
+        } finally {
+            apiLoading = false
+        }
+    }
+    val sourceVideos = if (apiKey.isBlank()) demoVideos else remoteVideos
+    val filtered = sourceVideos.filter { video ->
         FilterEngine.evaluate(video, rules).allowed &&
             (query.isBlank() || (video.title + " " + video.channel + " " + video.description).contains(query, true)) &&
             (category == "All" || video.category == category)
     }
-    val blockedCount = demoVideos.count { !FilterEngine.evaluate(it, rules).allowed }
+    val blockedCount = sourceVideos.count { !FilterEngine.evaluate(it, rules).allowed }
 
     LaunchedEffect(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial) {
         onSave(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
@@ -150,7 +182,7 @@ private fun CustomTubeApp(
                         value = query,
                         onValueChange = { query = it; tab = "Search" },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(55.dp),
-                        placeholder = { Text("Search demo videos", color = Muted, fontSize = 14.sp) },
+                        placeholder = { Text("Search YouTube", color = Muted, fontSize = 14.sp) },
                         leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
                         trailingIcon = {
                             if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
@@ -221,6 +253,8 @@ private fun CustomTubeApp(
                 )
                 selectedVideo != null -> VideoDetails(selectedVideo!!) { selectedVideo = null }
                 tab == "Settings" || tab == "You" -> SettingsScreen(
+                    apiKey = apiKey,
+                    onSaveApiKey = { apiKey = it; ownerPrefs.edit().putString("youtube_api_key", it).apply() },
                     onOpenOwnerGate = {
                         termsTapCount++
                         if (termsTapCount >= 7) {
@@ -234,13 +268,17 @@ private fun CustomTubeApp(
                 )
                 tab == "Shorts" -> ShortsScreen(filtered) { selectedVideo = it }
                 tab == "Subscriptions" -> VideoFeed(
-                    "Subscriptions", "Local demo subscriptions · filtered by your rules",
-                    filtered.filter { it.channel in listOf("Code Studio", "Quiet Frequency", "Secure Bytes") },
-                    blockedCount
+                    "Subscriptions", "Subscriptions require Google sign-in and are not enabled yet.",
+                    emptyList(), blockedCount
                 ) { selectedVideo = it }
                 else -> VideoFeed(
                     if (tab == "Search") "Search results" else "Recommended",
-                    "Local demo feed · " + filtered.size + " videos shown",
+                    when {
+                        apiKey.isBlank() -> "Demo feed · add your YouTube API key in You settings for live videos."
+                        apiLoading -> "Loading live YouTube videos…"
+                        apiError.isNotBlank() -> apiError
+                        else -> "Live YouTube results · ${filtered.size} videos passed your restrictions"
+                    },
                     filtered, blockedCount
                 ) { selectedVideo = it }
             }
@@ -346,12 +384,15 @@ private fun VideoFeed(
 private fun VideoCard(video: DemoVideo, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(bottom = 17.dp)) {
         Box(Modifier.fillMaxWidth().height(204.dp).background(Brush.linearGradient(listOf(video.color, video.color.copy(alpha = 0.55f))))) {
+            if (video.thumbnailUrl.isNotBlank()) {
+                AsyncImage(model = video.thumbnailUrl, contentDescription = video.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
             Box(Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(42.dp))
             }
             Text(video.category.uppercase(), Modifier.align(Alignment.TopStart).padding(12.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.5f)).padding(7.dp), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text(video.duration, Modifier.align(Alignment.BottomEnd).padding(9.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.8f)).padding(6.dp), color = Color.White, fontSize = 11.sp)
-            Text("DEMO THUMBNAIL", Modifier.align(Alignment.Center).padding(top = 78.dp), color = Color.White.copy(alpha = 0.65f), fontSize = 9.sp)
+            if (video.thumbnailUrl.isBlank()) Text("DEMO THUMBNAIL", Modifier.align(Alignment.Center).padding(top = 78.dp), color = Color.White.copy(alpha = 0.65f), fontSize = 9.sp)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
             Box(Modifier.size(38.dp).clip(CircleShape).background(video.color), contentAlignment = Alignment.Center) {
@@ -375,10 +416,26 @@ private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
             Text("Video preview", color = Color.White, fontWeight = FontWeight.SemiBold)
         }
-        Box(Modifier.fillMaxWidth().height(225.dp).background(video.color), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.size(64.dp))
-                Text("DEMO VIDEO", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        if (video.videoId.isNotBlank()) {
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        webViewClient = WebViewClient()
+                        val html = """<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head><body style=\"margin:0;background:#000\"><iframe width=\"100%\" height=\"100%\" src=\"https://www.youtube.com/embed/${video.videoId}?playsinline=1&autoplay=1\" title=\"YouTube video player\" frameborder=\"0\" allow=\"accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share\" referrerpolicy=\"strict-origin-when-cross-origin\" allowfullscreen></iframe></body></html>"""
+                        loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
+                    }
+                }
+            )
+        } else {
+            Box(Modifier.fillMaxWidth().height(225.dp).background(video.color), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.size(64.dp))
+                    Text("DEMO VIDEO", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
         Column(Modifier.padding(16.dp)) {
@@ -388,7 +445,7 @@ private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text(video.description, color = Color.White, fontSize = 14.sp)
             Spacer(Modifier.height(18.dp))
-            Text("Playback is not connected in this prototype. Sample data is used to demonstrate filtering.", color = Color(0xFFFFD18B), fontSize = 12.sp)
+            if (video.videoId.isBlank()) Text("This is a sample item. Connect YouTube in You settings to browse and play live videos.", color = Color(0xFFFFD18B), fontSize = 12.sp)
         }
     }
 }
@@ -422,7 +479,8 @@ private fun ShortsScreen(videos: List<DemoVideo>, onClick: (DemoVideo) -> Unit) 
 }
 
 @Composable
-private fun SettingsScreen(onOpenOwnerGate: () -> Unit) {
+private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpenOwnerGate: () -> Unit) {
+    var keyDraft by remember(apiKey) { mutableStateOf(apiKey) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text("You", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -451,7 +509,24 @@ private fun SettingsScreen(onOpenOwnerGate: () -> Unit) {
             }
         }
         item {
-            SettingsCard("About", "CustomTube · Version 0.2.0") {
+            SettingsCard("YouTube connection", if (apiKey.isBlank()) "Connect your own YouTube Data API key to load real videos." else "An API key is saved on this device.") {
+                OutlinedTextField(
+                    value = keyDraft,
+                    onValueChange = { keyDraft = it.trim() },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("YouTube Data API key") },
+                    placeholder = { Text("Paste API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                Button(onClick = { onSaveApiKey(keyDraft) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Text(if (apiKey.isBlank()) "Connect YouTube" else "Save API key")
+                }
+                Text("Create a key in Google Cloud Console and enable YouTube Data API v3. Restrict the key to this Android app. The key is stored locally and is not uploaded to CustomTube.", color = Muted, fontSize = 11.sp)
+            }
+        }
+        item {
+            SettingsCard("About", "CustomTube · Version 0.3.0") {
                 Text("A familiar video browsing experience with your own preferences.", color = Muted, fontSize = 12.sp)
             }
         }
