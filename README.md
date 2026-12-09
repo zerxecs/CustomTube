@@ -34,3 +34,16 @@ Open the repository's **Actions** tab, select **Build Android APK**, and choose 
 ## Package
 
 `com.customtube.android`
+
+
+## Version 0.2.0 owner controls
+
+- Restriction controls have been removed from ordinary settings.
+- Open **You** → **Terms & policies** and tap the small CustomTube version label seven times to open the owner PIN prompt.
+- First access creates a 4–12 digit owner PIN. Later access requires that PIN.
+- The PIN is stored as a salted PBKDF2-HMAC-SHA256 hash; the PIN itself is not stored.
+- Lock the room with the lock icon when finished.
+
+This is a casual-access barrier, not a guarantee against a rooted device, app-data extraction, or someone who knows the PIN.
+
+The feed still uses local sample content. Live YouTube metadata and compliant playback are not implemented in this version.
