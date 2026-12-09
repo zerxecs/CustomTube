@@ -11,14 +11,23 @@ import java.util.Locale
 object YouTubeDataApi {
     private const val BASE = "https://www.googleapis.com/youtube/v3"
 
-    suspend fun load(apiKey: String, query: String = ""): List<DemoVideo> = withContext(Dispatchers.IO) {
+    suspend fun load(apiKey: String, query: String = "", category: String = "All"): List<DemoVideo> = withContext(Dispatchers.IO) {
+        val categoryId = when (category) {
+            "Technology" -> "28"
+            "Gaming" -> "20"
+            "Music" -> "10"
+            "Education" -> "27"
+            else -> ""
+        }
         require(apiKey.isNotBlank()) { "Add a YouTube Data API key in You settings to load live videos." }
         val ids = if (query.isBlank()) {
-            val response = get("$BASE/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=PH&maxResults=25&key=${enc(apiKey)}")
+            val categoryParam = if (categoryId.isNotBlank()) "&videoCategoryId=$categoryId" else ""
+            val response = get("$BASE/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=PH&maxResults=25$categoryParam&key=${enc(apiKey)}")
             val items = response.getJSONArray("items")
             (0 until items.length()).map { items.getJSONObject(it) }
         } else {
-            val search = get("$BASE/search?part=snippet&type=video&maxResults=25&q=${enc(query)}&key=${enc(apiKey)}")
+            val categoryParam = if (categoryId.isNotBlank()) "&videoCategoryId=$categoryId" else ""
+            val search = get("$BASE/search?part=snippet&type=video&maxResults=25&q=${enc(query)}$categoryParam&key=${enc(apiKey)}")
             val searchItems = search.getJSONArray("items")
             val videoIds = (0 until searchItems.length()).mapNotNull { i ->
                 searchItems.getJSONObject(i).optJSONObject("id")?.optString("videoId")?.takeIf { it.isNotBlank() }
