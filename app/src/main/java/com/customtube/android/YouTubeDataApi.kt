@@ -62,7 +62,7 @@ object YouTubeDataApi {
             readTimeout = 20000
             setRequestProperty("Accept", "application/json")
         }
-        try {
+        return try {
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream.bufferedReader().use { it.readText() }
