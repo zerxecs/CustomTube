@@ -1,9 +1,15 @@
 package com.customtube.android
 
 import android.content.Context
+import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
 import android.os.Bundle
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
@@ -11,6 +17,8 @@ import kotlinx.coroutines.delay
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -149,7 +157,13 @@ private fun CustomTubeApp(
         }
     }
     val sourceVideos = if (apiKey.isBlank()) demoVideos else remoteVideos
-    val filtered = sourceVideos.filter { video ->
+    val queryBlocked = query.trim().split(Regex("\\s+")).filter { it.length >= 2 }.any { token ->
+        rules.blockedKeywords.any { blocked ->
+            val word = blocked.trim().lowercase()
+            word.isNotBlank() && (word.startsWith(token.lowercase()) || token.lowercase().startsWith(word))
+        }
+    }
+    val filtered = if (queryBlocked) emptyList() else sourceVideos.filter { video ->
         FilterEngine.evaluate(video, rules).allowed &&
             (query.isBlank() || (video.title + " " + video.channel + " " + video.description).contains(query, true)) &&
             (apiKey.isNotBlank() || category == "All" || video.category == category)
@@ -256,7 +270,7 @@ private fun CustomTubeApp(
                     onPartial = { partial = it },
                     onExit = { ownerRoom = false }
                 )
-                selectedVideo != null -> VideoDetails(selectedVideo!!) { selectedVideo = null }
+                selectedVideo != null -> VideoDetails(selectedVideo!!, apiKey) { selectedVideo = null }
                 tab == "Settings" || tab == "You" -> SettingsScreen(
                     apiKey = apiKey,
                     onSaveApiKey = { apiKey = it; ownerPrefs.edit().putString("youtube_api_key", it).apply() },
@@ -415,9 +429,26 @@ private fun VideoCard(video: DemoVideo, onClick: () -> Unit) {
 }
 
 @Composable
-private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
+    var comments by remember(video.videoId) { mutableStateOf<List<VideoComment>>(emptyList()) }
+    var commentsLoading by remember(video.videoId) { mutableStateOf(false) }
+    var commentsError by remember(video.videoId) { mutableStateOf("") }
+
+    LaunchedEffect(video.videoId, apiKey) {
+        if (apiKey.isBlank() || video.videoId.isBlank()) return@LaunchedEffect
+        commentsLoading = true
+        commentsError = ""
+        try {
+            comments = YouTubeDataApi.loadComments(apiKey, video.videoId)
+        } catch (error: Exception) {
+            commentsError = error.message ?: "Comments are unavailable."
+        } finally {
+            commentsLoading = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
             Text("Now playing", color = Color.White, fontWeight = FontWeight.SemiBold)
         }
@@ -426,15 +457,65 @@ private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 factory = { context ->
                     WebView(context).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = true
                         settings.loadsImagesAutomatically = true
-                        settings.javaScriptCanOpenWindowsAutomatically = false
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
                         webViewClient = WebViewClient()
-                        webChromeClient = android.webkit.WebChromeClient()
-                        // YouTube requires an app identity for embedded playback in Android WebViews.
-                        // Follow Google's guidance: send the Android application ID as the Referer.
+                        webChromeClient = object : WebChromeClient() {
+                            private var fullscreenView: View? = null
+                            private var fullscreenCallback: CustomViewCallback? = null
+                            private var previousSystemUiVisibility: Int = 0
+
+                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                if (view == null || fullscreenView != null) {
+                                    callback?.onCustomViewHidden()
+                                    return
+                                }
+                                val activity = context as? Activity ?: run {
+                                    callback?.onCustomViewHidden()
+                                    return
+                                }
+                                val decor = activity.window.decorView as ViewGroup
+                                previousSystemUiVisibility = decor.systemUiVisibility
+                                fullscreenView = view
+                                fullscreenCallback = callback
+                                this@apply.visibility = View.GONE
+                                decor.addView(view, ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                ))
+                                activity.window.setFlags(
+                                    WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                                    WindowManager.LayoutParams.FLAG_FULLSCREEN
+                                )
+                                decor.systemUiVisibility = (
+                                    View.SYSTEM_UI_FLAG_FULLSCREEN or
+                                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                )
+                            }
+
+                            override fun onHideCustomView() {
+                                val activity = context as? Activity
+                                val decor = activity?.window?.decorView as? ViewGroup
+                                fullscreenView?.let { decor?.removeView(it) }
+                                fullscreenView = null
+                                this@apply.visibility = View.VISIBLE
+                                decor?.systemUiVisibility = previousSystemUiVisibility
+                                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                                fullscreenCallback?.onCustomViewHidden()
+                                fullscreenCallback = null
+                            }
+                        }
                         val appOrigin = "https://${context.packageName}"
                         val embedUrl = "https://www.youtube.com/embed/${video.videoId}?playsinline=1&enablejsapi=1&origin=${appOrigin}"
                         loadUrl(embedUrl, mapOf("Referer" to appOrigin))
@@ -449,14 +530,53 @@ private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
                 }
             }
         }
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(video.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(video.channel + " · " + video.views + " · " + video.age, color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(16.dp))
-            Text(video.description, color = Color.White, fontSize = 14.sp)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = CardBg) {
+                    Text(video.channel.take(1).uppercase(), Modifier.padding(12.dp), color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                Text(video.channel, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Bg)) {
+                    Text("Subscribe")
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg).padding(12.dp)) {
+                Text(video.views + " · " + video.age, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("Description", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(Modifier.height(5.dp))
+                Text(video.description.ifBlank { "No description provided by this creator." }, color = Color(0xFFE0E0E0), fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("Comments", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+            when {
+                apiKey.isBlank() -> Text("Connect your YouTube API key to load public comments.", color = Muted, fontSize = 12.sp)
+                commentsLoading -> Text("Loading comments…", color = Muted, fontSize = 12.sp)
+                commentsError.isNotBlank() -> Text(commentsError, color = Muted, fontSize = 12.sp)
+                comments.isEmpty() -> Text("No public comments available for this video.", color = Muted, fontSize = 12.sp)
+                else -> comments.forEach { comment ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF454545)), contentAlignment = Alignment.Center) {
+                                Text(comment.author.take(1).uppercase(), color = Color.White, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.width(9.dp))
+                            Text(comment.author, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(comment.publishedAt, color = Muted, fontSize = 10.sp)
+                        }
+                        Text(comment.text, Modifier.padding(start = 39.dp, top = 5.dp), color = Color(0xFFE0E0E0), fontSize = 13.sp)
+                        Text("♥ ${comment.likes}", Modifier.padding(start = 39.dp, top = 5.dp), color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
             if (video.videoId.isBlank()) Text("This is a sample item. Connect YouTube in You settings to browse and play live videos.", color = Color(0xFFFFD18B), fontSize = 12.sp)
+            Spacer(Modifier.height(30.dp))
         }
     }
 }
