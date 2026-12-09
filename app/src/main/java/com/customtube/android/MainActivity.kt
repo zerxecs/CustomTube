@@ -1,0 +1,443 @@
+package com.customtube.android
+
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Bg = Color(0xFF101010)
+private val CardBg = Color(0xFF202020)
+private val Muted = Color(0xFFAAAAAA)
+private val Accent = Color(0xFFFF4545)
+private val Green = Color(0xFF53C78A)
+
+data class DemoVideo(
+    val id: String, val title: String, val channel: String, val description: String,
+    val views: String, val age: String, val duration: String, val category: String, val color: Color
+)
+
+private val demoVideos = listOf(
+    DemoVideo("1", "Build a Beautiful Android App with Kotlin", "Code Studio", "A practical introduction to modern Android development with Kotlin and Compose.", "128K views", "2 days ago", "18:42", "Technology", Color(0xFF315C83)),
+    DemoVideo("2", "The Ultimate Budget Phone Buying Guide", "Tech Everyday", "Comparing the best budget phone options and what to look for before buying.", "84K views", "1 day ago", "12:08", "Technology", Color(0xFF795548)),
+    DemoVideo("3", "I Built a Gaming PC from Scratch", "Pixel Workshop", "A complete desktop PC build, setup, and performance walkthrough.", "216K views", "1 week ago", "24:16", "Gaming", Color(0xFF5B4389)),
+    DemoVideo("4", "Lo-fi Beats for a Productive Coding Session", "Quiet Frequency", "Relaxing instrumental music for studying, programming, and focus.", "1.2M views", "3 weeks ago", "1:02:14", "Music", Color(0xFF376B61)),
+    DemoVideo("5", "Understanding Cybersecurity for Beginners", "Secure Bytes", "Learn the fundamentals of online security, networks, and safe computing.", "52K views", "5 days ago", "16:31", "Education", Color(0xFF3C6970)),
+    DemoVideo("6", "A Day in the Life of a Game Developer", "Indie Dev Log", "Behind the scenes of building a small independent video game.", "42K views", "4 days ago", "09:55", "Gaming", Color(0xFF8B5A3C)),
+    DemoVideo("7", "iPhone Camera Test: Night Photography", "Lens Lab", "A sample camera comparison covering low-light photos and video.", "305K views", "6 days ago", "14:20", "Technology", Color(0xFF674C55)),
+    DemoVideo("8", "How the Internet Actually Works", "Learn With Alex", "A visual introduction to DNS, HTTP, servers, and the internet.", "93K views", "1 week ago", "21:07", "Education", Color(0xFF455A75))
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("customtube_settings", Context.MODE_PRIVATE)
+        setContent {
+            CustomTubeTheme {
+                CustomTubeApp(
+                    prefs.getStringSet("blocked_keywords", setOf("phone", "smartphone", "iphone"))?.toList()?.sorted()
+                        ?: listOf("phone", "smartphone", "iphone"),
+                    prefs.getBoolean("filter_title", true),
+                    prefs.getBoolean("filter_channel", true),
+                    prefs.getBoolean("filter_description", true)
+                ) { words, title, channel, description ->
+                    prefs.edit()
+                        .putStringSet("blocked_keywords", words.toSet())
+                        .putBoolean("filter_title", title)
+                        .putBoolean("filter_channel", channel)
+                        .putBoolean("filter_description", description)
+                        .apply()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomTubeTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Accent, secondary = Green, background = Bg, surface = CardBg,
+            onPrimary = Color.White, onBackground = Color.White, onSurface = Color.White
+        ),
+        content = content
+    )
+}
+
+@Composable
+private fun CustomTubeApp(
+    initialKeywords: List<String>,
+    initialTitle: Boolean,
+    initialChannel: Boolean,
+    initialDescription: Boolean,
+    onSave: (List<String>, Boolean, Boolean, Boolean) -> Unit
+) {
+    val keywords = remember { mutableStateListOf<String>().apply { addAll(initialKeywords) } }
+    var titleEnabled by remember { mutableStateOf(initialTitle) }
+    var channelEnabled by remember { mutableStateOf(initialChannel) }
+    var descriptionEnabled by remember { mutableStateOf(initialDescription) }
+    var partial by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf("Home") }
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("All") }
+    var selectedVideo by remember { mutableStateOf<DemoVideo?>(null) }
+    var showAdd by remember { mutableStateOf(false) }
+    var keywordInput by remember { mutableStateOf("") }
+
+    val rules = FilterRules(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
+    val filtered = demoVideos.filter { video ->
+        FilterEngine.evaluate(video, rules).allowed &&
+            (query.isBlank() || (video.title + " " + video.channel + " " + video.description).contains(query, true)) &&
+            (category == "All" || video.category == category)
+    }
+    val blockedCount = demoVideos.count { !FilterEngine.evaluate(it, rules).allowed }
+
+    LaunchedEffect(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled) {
+        onSave(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled)
+    }
+
+    Scaffold(
+        containerColor = Bg,
+        topBar = {
+            Column(Modifier.background(Bg)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Accent), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.PlayArrow, null, tint = Color.White)
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    Text("CustomTube", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("BETA", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { tab = "Settings"; selectedVideo = null }) {
+                        Icon(Icons.Default.Tune, "Filtering settings", tint = Color.White)
+                    }
+                }
+                if (tab == "Home" || tab == "Search") {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it; tab = "Search" },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(55.dp),
+                        placeholder = { Text("Search demo videos", color = Muted, fontSize = 14.sp) },
+                        leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Close, "Clear search")
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(28.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.DarkGray, unfocusedBorderColor = Color.DarkGray,
+                            focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Accent
+                        )
+                    )
+                    Row(Modifier.fillMaxWidth().padding(start = 10.dp, top = 7.dp, bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("All", "Technology", "Gaming", "Music", "Education").forEach { item ->
+                            FilterChip(
+                                selected = category == item,
+                                onClick = { category = item },
+                                label = { Text(item, fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color.White,
+                                    selectedLabelColor = Bg,
+                                    labelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            NavigationBar(containerColor = Color(0xFF181818)) {
+                val entries = listOf(
+                    "Home" to Icons.Default.Home,
+                    "Shorts" to Icons.Default.Bolt,
+                    "Subscriptions" to Icons.Default.Subscriptions,
+                    "You" to Icons.Default.AccountCircle
+                )
+                entries.forEach { (name, icon) ->
+                    NavigationBarItem(
+                        selected = tab == name || (name == "You" && tab == "Settings"),
+                        onClick = { tab = name; selectedVideo = null },
+                        icon = { Icon(icon, contentDescription = name) },
+                        label = { Text(name, fontSize = 10.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color.White, selectedTextColor = Color.White,
+                            indicatorColor = Color(0xFF383838), unselectedIconColor = Muted, unselectedTextColor = Muted
+                        )
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when {
+                selectedVideo != null -> VideoDetails(selectedVideo!!) { selectedVideo = null }
+                tab == "Settings" || tab == "You" -> SettingsScreen(
+                    keywords, titleEnabled, channelEnabled, descriptionEnabled, partial, blockedCount,
+                    onAdd = { showAdd = true },
+                    onRemove = { keywords.remove(it) },
+                    onTitle = { titleEnabled = it },
+                    onChannel = { channelEnabled = it },
+                    onDescription = { descriptionEnabled = it },
+                    onPartial = { partial = it }
+                )
+                tab == "Shorts" -> ShortsScreen(filtered) { selectedVideo = it }
+                tab == "Subscriptions" -> VideoFeed(
+                    "Subscriptions", "Local demo subscriptions · filtered by your rules",
+                    filtered.filter { it.channel in listOf("Code Studio", "Quiet Frequency", "Secure Bytes") },
+                    blockedCount
+                ) { selectedVideo = it }
+                else -> VideoFeed(
+                    if (tab == "Search") "Search results" else "Recommended",
+                    "Local demo feed · " + filtered.size + " videos shown",
+                    filtered, blockedCount
+                ) { selectedVideo = it }
+            }
+        }
+    }
+
+    if (showAdd) {
+        AlertDialog(
+            onDismissRequest = { showAdd = false },
+            title = { Text("Add blocked keyword") },
+            text = {
+                OutlinedTextField(
+                    value = keywordInput, onValueChange = { keywordInput = it },
+                    label = { Text("Keyword or phrase") }, singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = keywordInput.trim().lowercase()
+                    if (clean.isNotEmpty() && clean.length <= 60 && clean !in keywords) keywords.add(clean)
+                    keywordInput = ""
+                    showAdd = false
+                }) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } },
+            containerColor = CardBg
+        )
+    }
+}
+
+@Composable
+private fun VideoFeed(
+    title: String, subtitle: String, videos: List<DemoVideo>, blockedCount: Int, onClick: (DemoVideo) -> Unit
+) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().padding(15.dp)) {
+                Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = Muted, fontSize = 12.sp)
+                if (blockedCount > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF193126)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Shield, null, tint = Green, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(blockedCount.toString() + " sample videos hidden by your rules", color = Color(0xFFBDE8D0), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        if (videos.isEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(35.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.FilterAltOff, null, tint = Muted, modifier = Modifier.size(42.dp))
+                    Text("No videos passed your filters", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Try changing your search or restriction rules.", color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        items(videos, key = { it.id }) { video -> VideoCard(video) { onClick(video) } }
+    }
+}
+
+@Composable
+private fun VideoCard(video: DemoVideo, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(bottom = 17.dp)) {
+        Box(Modifier.fillMaxWidth().height(204.dp).background(Brush.linearGradient(listOf(video.color, video.color.copy(alpha = 0.55f))))) {
+            Box(Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(42.dp))
+            }
+            Text(video.category.uppercase(), Modifier.align(Alignment.TopStart).padding(12.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.5f)).padding(7.dp), color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text(video.duration, Modifier.align(Alignment.BottomEnd).padding(9.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.8f)).padding(6.dp), color = Color.White, fontSize = 11.sp)
+            Text("DEMO THUMBNAIL", Modifier.align(Alignment.Center).padding(top = 78.dp), color = Color.White.copy(alpha = 0.65f), fontSize = 9.sp)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(video.color), contentAlignment = Alignment.Center) {
+                Text(video.channel.take(1), color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text(video.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(video.channel + " · " + video.views + " · " + video.age, color = Muted, fontSize = 11.sp, maxLines = 1)
+            }
+            Icon(Icons.Default.MoreVert, null, tint = Muted)
+        }
+    }
+}
+
+@Composable
+private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
+            Text("Video preview", color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+        Box(Modifier.fillMaxWidth().height(225.dp).background(video.color), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.size(64.dp))
+                Text("DEMO VIDEO", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.padding(16.dp)) {
+            Text(video.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(video.channel + " · " + video.views + " · " + video.age, color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(16.dp))
+            Text(video.description, color = Color.White, fontSize = 14.sp)
+            Spacer(Modifier.height(18.dp))
+            Text("Playback is not connected in this prototype. Sample data is used to demonstrate filtering.", color = Color(0xFFFFD18B), fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ShortsScreen(videos: List<DemoVideo>, onClick: (DemoVideo) -> Unit) {
+    if (videos.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No demo Shorts passed your filters.", color = Muted) }
+    } else {
+        LazyColumn {
+            items(videos.take(5), key = { it.id }) { video ->
+                Box(
+                    Modifier.fillMaxWidth().height(520.dp).padding(horizontal = 12.dp, vertical = 7.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brush.linearGradient(listOf(video.color, Bg, video.color.copy(alpha = 0.65f))))
+                        .clickable { onClick(video) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+                        Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.size(60.dp))
+                        Spacer(Modifier.height(18.dp))
+                        Text(video.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("@" + video.channel.replace(" ", ""), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Text("DEMO SHORT · Tap to preview", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    keywords: List<String>, titleEnabled: Boolean, channelEnabled: Boolean, descriptionEnabled: Boolean,
+    partial: Boolean, blockedCount: Int, onAdd: () -> Unit, onRemove: (String) -> Unit,
+    onTitle: (Boolean) -> Unit, onChannel: (Boolean) -> Unit, onDescription: (Boolean) -> Unit,
+    onPartial: (Boolean) -> Unit
+) {
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Text("Your controls", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Choose what the app should hide from its feeds.", color = Muted, fontSize = 13.sp)
+        }
+        item {
+            SettingsCard("Filtering is active", "$blockedCount sample videos currently hidden") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Shield, null, tint = Green, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Your local restrictions are being applied.", color = Color(0xFFBDE8D0), fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            SettingsCard("Blocked keywords", "Matching terms are checked against selected metadata fields.") {
+                if (keywords.isEmpty()) Text("No blocked keywords yet.", color = Muted, fontSize = 13.sp)
+                keywords.forEach { word ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(color = Color(0xFF452626), shape = RoundedCornerShape(20.dp)) {
+                            Text(word, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Color(0xFFFFB7B7), fontSize = 13.sp)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { onRemove(word) }) { Icon(Icons.Default.DeleteOutline, "Remove " + word, tint = Muted) }
+                    }
+                }
+                OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("Add keyword")
+                }
+            }
+        }
+        item {
+            SettingsCard("Where to look", "Choose which metadata fields are checked.") {
+                SettingSwitch("Video titles", titleEnabled, onTitle)
+                SettingSwitch("Channel names", channelEnabled, onChannel)
+                SettingSwitch("Descriptions", descriptionEnabled, onDescription)
+            }
+        }
+        item {
+            SettingsCard("Matching behavior", "Choose how keywords should match.") {
+                SettingSwitch("Partial matching", partial, onPartial)
+                Text(
+                    if (partial) "A keyword may match inside a larger word." else "Whole words and phrases are matched; 'phone' does not match 'phonetic'.",
+                    color = Muted, fontSize = 12.sp
+                )
+            }
+        }
+        item {
+            SettingsCard("About this build", "CustomTube 0.1.0 · Local prototype") {
+                Text("This version uses sample content. It does not connect to YouTube or play real videos yet.", color = Muted, fontSize = 12.sp)
+                Text("Your keyword rules are saved on this device.", color = Muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(CardBg).padding(15.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(subtitle, color = Muted, fontSize = 11.sp)
+        content()
+    }
+}
+
+@Composable
+private fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
