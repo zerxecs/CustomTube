@@ -433,7 +433,11 @@ private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         webViewClient = WebViewClient()
                         webChromeClient = android.webkit.WebChromeClient()
-                        loadUrl("https://www.youtube.com/embed/${video.videoId}?playsinline=1")
+                        // YouTube requires an app identity for embedded playback in Android WebViews.
+                        // Follow Google's guidance: send the Android application ID as the Referer.
+                        val appOrigin = "https://${context.packageName}"
+                        val embedUrl = "https://www.youtube.com/embed/${video.videoId}?playsinline=1&enablejsapi=1&origin=${appOrigin}"
+                        loadUrl(embedUrl, mapOf("Referer" to appOrigin))
                     }
                 }
             )
@@ -534,7 +538,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
             }
         }
         item {
-            SettingsCard("About", "CustomTube · Version 0.4.0") {
+            SettingsCard("About", "CustomTube · Version 0.6.0") {
                 Text("A familiar video browsing experience with your own preferences.", color = Muted, fontSize = 12.sp)
                 TextButton(onClick = { infoDialog = "About" }) { Text("Learn more", color = Accent) }
             }
@@ -555,7 +559,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
                     Spacer(Modifier.weight(1f))
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
-                Text("CustomTube  ·  0.4.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
+                Text("CustomTube  ·  0.6.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
             }
         }
     }
