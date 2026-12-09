@@ -58,13 +58,15 @@ class MainActivity : ComponentActivity() {
                         ?: listOf("phone", "smartphone", "iphone"),
                     prefs.getBoolean("filter_title", true),
                     prefs.getBoolean("filter_channel", true),
-                    prefs.getBoolean("filter_description", true)
-                ) { words, title, channel, description ->
+                    prefs.getBoolean("filter_description", true),
+                    prefs.getBoolean("partial_matching", false)
+                ) { words, title, channel, description, partial ->
                     prefs.edit()
                         .putStringSet("blocked_keywords", words.toSet())
                         .putBoolean("filter_title", title)
                         .putBoolean("filter_channel", channel)
                         .putBoolean("filter_description", description)
+                        .putBoolean("partial_matching", partial)
                         .apply()
                 }
             }
@@ -89,13 +91,14 @@ private fun CustomTubeApp(
     initialTitle: Boolean,
     initialChannel: Boolean,
     initialDescription: Boolean,
-    onSave: (List<String>, Boolean, Boolean, Boolean) -> Unit
+    initialPartial: Boolean,
+    onSave: (List<String>, Boolean, Boolean, Boolean, Boolean) -> Unit
 ) {
     val keywords = remember { mutableStateListOf<String>().apply { addAll(initialKeywords) } }
     var titleEnabled by remember { mutableStateOf(initialTitle) }
     var channelEnabled by remember { mutableStateOf(initialChannel) }
     var descriptionEnabled by remember { mutableStateOf(initialDescription) }
-    var partial by remember { mutableStateOf(false) }
+    var partial by remember { mutableStateOf(initialPartial) }
     var tab by remember { mutableStateOf("Home") }
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
@@ -111,8 +114,8 @@ private fun CustomTubeApp(
     }
     val blockedCount = demoVideos.count { !FilterEngine.evaluate(it, rules).allowed }
 
-    LaunchedEffect(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled) {
-        onSave(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled)
+    LaunchedEffect(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial) {
+        onSave(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
     }
 
     Scaffold(
