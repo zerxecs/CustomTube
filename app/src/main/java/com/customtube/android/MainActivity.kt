@@ -540,9 +540,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                     Text(video.channel.take(1).uppercase(), Modifier.padding(12.dp), color = Color.White, fontWeight = FontWeight.Bold)
                 }
                 Text(video.channel, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Bg)) {
-                    Text("Subscribe")
-                }
+                Text("Sign-in required", color = Muted, fontSize = 11.sp)
             }
             Spacer(Modifier.height(14.dp))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg).padding(12.dp)) {
