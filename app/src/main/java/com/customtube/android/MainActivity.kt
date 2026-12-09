@@ -130,7 +130,7 @@ private fun CustomTubeApp(
     var termsTapCount by remember { mutableIntStateOf(0) }
 
     val rules = FilterRules(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
-    LaunchedEffect(apiKey, tab, query, refreshCounter) {
+    LaunchedEffect(apiKey, tab, query, category, refreshCounter) {
         if (apiKey.isBlank() || tab !in listOf("Home", "Search")) {
             apiLoading = false
             if (apiKey.isBlank()) remoteVideos = emptyList()
@@ -140,7 +140,7 @@ private fun CustomTubeApp(
         apiLoading = true
         apiError = ""
         try {
-            remoteVideos = YouTubeDataApi.load(apiKey, if (tab == "Search") query.trim() else "")
+            remoteVideos = YouTubeDataApi.load(apiKey, if (tab == "Search") query.trim() else "", category)
         } catch (error: Exception) {
             apiError = error.message ?: "Unable to load YouTube videos."
             remoteVideos = emptyList()
@@ -419,7 +419,7 @@ private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
-            Text("Video preview", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text("Now playing", color = Color.White, fontWeight = FontWeight.SemiBold)
         }
         if (video.videoId.isNotBlank()) {
             AndroidView(
