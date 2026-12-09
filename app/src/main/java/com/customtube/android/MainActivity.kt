@@ -428,10 +428,12 @@ private fun VideoDetails(video: DemoVideo, onBack: () -> Unit) {
                     WebView(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.mediaPlaybackRequiresUserGesture = true
+                        settings.loadsImagesAutomatically = true
+                        settings.javaScriptCanOpenWindowsAutomatically = false
                         webViewClient = WebViewClient()
-                        val html = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{width:100%;height:100%;margin:0}</style></head><body style="margin:0;background:#000;height:100%"><iframe width="100%" height="100%" src="https://www.youtube.com/embed/${video.videoId}?playsinline=1&autoplay=1" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></body></html>"""
-                        loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "UTF-8", null)
+                        webChromeClient = android.webkit.WebChromeClient()
+                        loadUrl("https://www.youtube.com/embed/${video.videoId}?playsinline=1")
                     }
                 }
             )
