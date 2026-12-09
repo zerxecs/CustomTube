@@ -114,6 +114,7 @@ private fun CustomTubeApp(
     var descriptionEnabled by remember { mutableStateOf(initialDescription) }
     var partial by remember { mutableStateOf(initialPartial) }
     var tab by remember { mutableStateOf("Home") }
+    var refreshCounter by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
     var apiKey by remember { mutableStateOf(initialApiKey) }
@@ -129,7 +130,7 @@ private fun CustomTubeApp(
     var termsTapCount by remember { mutableIntStateOf(0) }
 
     val rules = FilterRules(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
-    LaunchedEffect(apiKey, tab, query) {
+    LaunchedEffect(apiKey, tab, query, refreshCounter) {
         if (apiKey.isBlank() || tab !in listOf("Home", "Search")) {
             apiLoading = false
             if (apiKey.isBlank()) remoteVideos = emptyList()
@@ -173,8 +174,12 @@ private fun CustomTubeApp(
                     Spacer(Modifier.width(9.dp))
                     Text("CustomTube", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text("BETA", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    IconButton(onClick = { tab = "Settings"; selectedVideo = null }) {
-                        Icon(Icons.Default.Tune, "Filtering settings", tint = Color.White)
+                    IconButton(onClick = {
+                        if (tab != "Home" && tab != "Search") tab = "Home"
+                        selectedVideo = null
+                        refreshCounter++
+                    }) {
+                        Icon(Icons.Default.Refresh, "Refresh videos", tint = Color.White)
                     }
                 }
                 if (tab == "Home" || tab == "Search") {
@@ -481,6 +486,7 @@ private fun ShortsScreen(videos: List<DemoVideo>, onClick: (DemoVideo) -> Unit) 
 @Composable
 private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpenOwnerGate: () -> Unit) {
     var keyDraft by remember(apiKey) { mutableStateOf(apiKey) }
+    var infoDialog by remember { mutableStateOf("") }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text("You", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -488,7 +494,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
         }
         item {
             SettingsCard("General", "Customize your CustomTube experience.") {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { infoDialog = "Appearance" }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.DarkMode, null, tint = Color.White)
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -498,7 +504,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
                     Spacer(Modifier.weight(1f))
                     Text("On", color = Muted, fontSize = 12.sp)
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { infoDialog = "Notifications" }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Notifications, null, tint = Color.White)
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -528,6 +534,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
         item {
             SettingsCard("About", "CustomTube · Version 0.3.0") {
                 Text("A familiar video browsing experience with your own preferences.", color = Muted, fontSize = 12.sp)
+                TextButton(onClick = { infoDialog = "About" }) { Text("Learn more", color = Accent) }
             }
         }
         item {
@@ -535,20 +542,30 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Description, null, tint = Muted)
                     Spacer(Modifier.width(12.dp))
-                    Text("Terms of Service", color = Color.White, fontSize = 13.sp)
+                    Text("Terms of Service", Modifier.clickable { infoDialog = "Terms of Service" }, color = Color.White, fontSize = 13.sp)
                     Spacer(Modifier.weight(1f))
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.PrivacyTip, null, tint = Muted)
                     Spacer(Modifier.width(12.dp))
-                    Text("Privacy Policy", color = Color.White, fontSize = 13.sp)
+                    Text("Privacy Policy", Modifier.clickable { infoDialog = "Privacy Policy" }, color = Color.White, fontSize = 13.sp)
                     Spacer(Modifier.weight(1f))
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
                 Text("CustomTube  ·  0.3.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
             }
         }
+    }
+    if (infoDialog.isNotBlank()) {
+        val message = when (infoDialog) {
+            "Appearance" -> "CustomTube currently uses a dark interface. Additional appearance options are not available yet."
+            "Notifications" -> "Push notifications are not implemented yet, so this section explains the current limitation."
+            "Privacy Policy" -> "Your API key is stored locally on this device. Video metadata is requested directly from YouTube Data API v3. CustomTube does not operate an account or upload your viewing data to its own server."
+            "Terms of Service" -> "CustomTube is an independent third-party client. YouTube content and playback remain subject to YouTube terms and policies."
+            else -> "CustomTube is an independent video browsing app that uses YouTube Data API v3 for public video metadata. It is not affiliated with or endorsed by Google or YouTube."
+        }
+        AlertDialog(onDismissRequest = { infoDialog = "" }, title = { Text(infoDialog) }, text = { Text(message, color = Muted) }, confirmButton = { TextButton(onClick = { infoDialog = "" }) { Text("OK") } }, containerColor = CardBg)
     }
 }
 
