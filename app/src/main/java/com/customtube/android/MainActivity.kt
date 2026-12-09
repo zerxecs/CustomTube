@@ -21,6 +21,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,7 +62,8 @@ class MainActivity : ComponentActivity() {
                     prefs.getBoolean("filter_title", true),
                     prefs.getBoolean("filter_channel", true),
                     prefs.getBoolean("filter_description", true),
-                    prefs.getBoolean("partial_matching", false)
+                    prefs.getBoolean("partial_matching", false),
+                    prefs
                 ) { words, title, channel, description, partial ->
                     prefs.edit()
                         .putStringSet("blocked_keywords", words.toSet())
@@ -92,6 +96,7 @@ private fun CustomTubeApp(
     initialChannel: Boolean,
     initialDescription: Boolean,
     initialPartial: Boolean,
+    ownerPrefs: android.content.SharedPreferences,
     onSave: (List<String>, Boolean, Boolean, Boolean, Boolean) -> Unit
 ) {
     val keywords = remember { mutableStateListOf<String>().apply { addAll(initialKeywords) } }
@@ -103,8 +108,12 @@ private fun CustomTubeApp(
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
     var selectedVideo by remember { mutableStateOf<DemoVideo?>(null) }
-    var showAdd by remember { mutableStateOf(false) }
-    var keywordInput by remember { mutableStateOf("") }
+    var showOwnerGate by remember { mutableStateOf(false) }
+    var ownerPin by remember { mutableStateOf("") }
+    var confirmOwnerPin by remember { mutableStateOf("") }
+    var ownerError by remember { mutableStateOf("") }
+    var ownerRoom by remember { mutableStateOf(false) }
+    var termsTapCount by remember { mutableIntStateOf(0) }
 
     val rules = FilterRules(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
     val filtered = demoVideos.filter { video ->
@@ -197,15 +206,31 @@ private fun CustomTubeApp(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
-                selectedVideo != null -> VideoDetails(selectedVideo!!) { selectedVideo = null }
-                tab == "Settings" || tab == "You" -> SettingsScreen(
+                ownerRoom -> OwnerControlRoom(
                     keywords, titleEnabled, channelEnabled, descriptionEnabled, partial, blockedCount,
-                    onAdd = { showAdd = true },
                     onRemove = { keywords.remove(it) },
+                    onAdd = { word ->
+                        val clean = word.trim().lowercase()
+                        if (clean.isNotEmpty() && clean.length <= 60 && clean !in keywords) keywords.add(clean)
+                    },
                     onTitle = { titleEnabled = it },
                     onChannel = { channelEnabled = it },
                     onDescription = { descriptionEnabled = it },
-                    onPartial = { partial = it }
+                    onPartial = { partial = it },
+                    onExit = { ownerRoom = false }
+                )
+                selectedVideo != null -> VideoDetails(selectedVideo!!) { selectedVideo = null }
+                tab == "Settings" || tab == "You" -> SettingsScreen(
+                    onOpenOwnerGate = {
+                        termsTapCount++
+                        if (termsTapCount >= 7) {
+                            termsTapCount = 0
+                            showOwnerGate = true
+                            ownerPin = ""
+                            confirmOwnerPin = ""
+                            ownerError = ""
+                        }
+                    }
                 )
                 tab == "Shorts" -> ShortsScreen(filtered) { selectedVideo = it }
                 tab == "Subscriptions" -> VideoFeed(
@@ -222,28 +247,64 @@ private fun CustomTubeApp(
         }
     }
 
-    if (showAdd) {
+
+    if (showOwnerGate) {
+        val pinExists = OwnerPinStore.hasPin(ownerPrefs)
         AlertDialog(
-            onDismissRequest = { showAdd = false },
-            title = { Text("Add blocked keyword") },
+            onDismissRequest = { showOwnerGate = false; ownerPin = ""; confirmOwnerPin = "" },
+            title = { Text(if (pinExists) "Owner access" else "Create owner PIN") },
             text = {
-                OutlinedTextField(
-                    value = keywordInput, onValueChange = { keywordInput = it },
-                    label = { Text("Keyword or phrase") }, singleLine = true
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (pinExists) "Enter your private PIN to open the control room." else "Create a PIN (4–12 digits). You will need it to access the owner control room.", color = Muted, fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = ownerPin,
+                        onValueChange = { if (it.length <= 12 && it.all(Char::isDigit)) ownerPin = it },
+                        label = { Text(if (pinExists) "Owner PIN" else "Create PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                    )
+                    if (!pinExists) {
+                        OutlinedTextField(
+                            value = confirmOwnerPin,
+                            onValueChange = { if (it.length <= 12 && it.all(Char::isDigit)) confirmOwnerPin = it },
+                            label = { Text("Confirm PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                        )
+                    }
+                    if (ownerError.isNotBlank()) Text(ownerError, color = Accent, fontSize = 12.sp)
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val clean = keywordInput.trim().lowercase()
-                    if (clean.isNotEmpty() && clean.length <= 60 && clean !in keywords) keywords.add(clean)
-                    keywordInput = ""
-                    showAdd = false
-                }) { Text("Add") }
+                    if (pinExists) {
+                        if (OwnerPinStore.verify(ownerPrefs, ownerPin)) {
+                            showOwnerGate = false
+                            ownerRoom = true
+                            ownerPin = ""
+                            ownerError = ""
+                        } else ownerError = "Incorrect PIN. Try again."
+                    } else if (ownerPin.length !in 4..12) {
+                        ownerError = "Use a PIN between 4 and 12 digits."
+                    } else if (ownerPin != confirmOwnerPin) {
+                        ownerError = "The PINs do not match."
+                    } else {
+                        OwnerPinStore.create(ownerPrefs, ownerPin)
+                        showOwnerGate = false
+                        ownerRoom = true
+                        ownerPin = ""
+                        confirmOwnerPin = ""
+                        ownerError = ""
+                    }
+                }) { Text(if (pinExists) "Unlock" else "Create PIN") }
             },
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { showOwnerGate = false }) { Text("Cancel") } },
             containerColor = CardBg
         )
     }
+
 }
 
 @Composable
@@ -361,29 +422,90 @@ private fun ShortsScreen(videos: List<DemoVideo>, onClick: (DemoVideo) -> Unit) 
 }
 
 @Composable
-private fun SettingsScreen(
-    keywords: List<String>, titleEnabled: Boolean, channelEnabled: Boolean, descriptionEnabled: Boolean,
-    partial: Boolean, blockedCount: Int, onAdd: () -> Unit, onRemove: (String) -> Unit,
-    onTitle: (Boolean) -> Unit, onChannel: (Boolean) -> Unit, onDescription: (Boolean) -> Unit,
-    onPartial: (Boolean) -> Unit
-) {
+private fun SettingsScreen(onOpenOwnerGate: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Text("Your controls", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("Choose what the app should hide from its feeds.", color = Muted, fontSize = 13.sp)
+            Text("You", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text("Your account and app preferences", color = Muted, fontSize = 13.sp)
         }
         item {
-            SettingsCard("Filtering is active", "$blockedCount sample videos currently hidden") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Shield, null, tint = Green, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Your local restrictions are being applied.", color = Color(0xFFBDE8D0), fontSize = 12.sp)
+            SettingsCard("General", "Customize your CustomTube experience.") {
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DarkMode, null, tint = Color.White)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Appearance", color = Color.White, fontWeight = FontWeight.Medium)
+                        Text("Dark theme", color = Muted, fontSize = 11.sp)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("On", color = Muted, fontSize = 12.sp)
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Notifications, null, tint = Color.White)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Notifications", color = Color.White, fontWeight = FontWeight.Medium)
+                        Text("Notification preferences", color = Muted, fontSize = 11.sp)
+                    }
                 }
             }
         }
         item {
-            SettingsCard("Blocked keywords", "Matching terms are checked against selected metadata fields.") {
-                if (keywords.isEmpty()) Text("No blocked keywords yet.", color = Muted, fontSize = 13.sp)
+            SettingsCard("About", "CustomTube · Version 0.2.0") {
+                Text("A familiar video browsing experience with your own preferences.", color = Muted, fontSize = 12.sp)
+            }
+        }
+        item {
+            SettingsCard("Terms & policies", "Legal information and privacy.") {
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Description, null, tint = Muted)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Terms of Service", color = Color.White, fontSize = 13.sp)
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.PrivacyTip, null, tint = Muted)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Privacy Policy", color = Color.White, fontSize = 13.sp)
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                }
+                Text("CustomTube  ·  0.2.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OwnerControlRoom(
+    keywords: List<String>, titleEnabled: Boolean, channelEnabled: Boolean, descriptionEnabled: Boolean,
+    partial: Boolean, blockedCount: Int, onRemove: (String) -> Unit, onAdd: (String) -> Unit,
+    onTitle: (Boolean) -> Unit, onChannel: (Boolean) -> Unit, onDescription: (Boolean) -> Unit,
+    onPartial: (Boolean) -> Unit, onExit: () -> Unit
+) {
+    var newWord by remember { mutableStateOf("") }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Owner control room", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    Text("Private content restriction settings", color = Muted, fontSize = 12.sp)
+                }
+                IconButton(onClick = onExit) { Icon(Icons.Default.Lock, "Lock control room", tint = Color.White) }
+            }
+        }
+        item {
+            SettingsCard("Protection status", "$blockedCount sample videos currently hidden") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Shield, null, tint = Green, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Owner restrictions are active on this device.", color = Color(0xFFBDE8D0), fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            SettingsCard("Blocked keywords and phrases", "Matching terms are checked against selected metadata fields.") {
                 keywords.forEach { word ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Surface(color = Color(0xFF452626), shape = RoundedCornerShape(20.dp)) {
@@ -393,33 +515,29 @@ private fun SettingsScreen(
                         IconButton(onClick = { onRemove(word) }) { Icon(Icons.Default.DeleteOutline, "Remove " + word, tint = Muted) }
                     }
                 }
-                OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text("Add keyword")
+                OutlinedTextField(value = newWord, onValueChange = { newWord = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Add a word or phrase") }, singleLine = true)
+                Button(onClick = { onAdd(newWord); newWord = "" }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    Icon(Icons.Default.Add, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add restriction")
                 }
             }
         }
         item {
-            SettingsCard("Where to look", "Choose which metadata fields are checked.") {
+            SettingsCard("Metadata filters", "Choose where restrictions are applied.") {
                 SettingSwitch("Video titles", titleEnabled, onTitle)
                 SettingSwitch("Channel names", channelEnabled, onChannel)
                 SettingSwitch("Descriptions", descriptionEnabled, onDescription)
             }
         }
         item {
-            SettingsCard("Matching behavior", "Choose how keywords should match.") {
+            SettingsCard("Matching behavior", "Whole-word matching avoids accidental partial matches.") {
                 SettingSwitch("Partial matching", partial, onPartial)
-                Text(
-                    if (partial) "A keyword may match inside a larger word." else "Whole words and phrases are matched; 'phone' does not match 'phonetic'.",
-                    color = Muted, fontSize = 12.sp
-                )
             }
         }
         item {
-            SettingsCard("About this build", "CustomTube 0.1.0 · Local prototype") {
-                Text("This version uses sample content. It does not connect to YouTube or play real videos yet.", color = Muted, fontSize = 12.sp)
-                Text("Your keyword rules are saved on this device.", color = Muted, fontSize = 12.sp)
+            SettingsCard("Owner access", "This room is protected by your local owner PIN.") {
+                Text("The PIN gate deters casual access. It is not a substitute for Android device security or protection against a rooted device.", color = Muted, fontSize = 11.sp)
             }
         }
     }
