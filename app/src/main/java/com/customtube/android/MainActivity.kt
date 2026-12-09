@@ -151,7 +151,7 @@ private fun CustomTubeApp(
     val filtered = sourceVideos.filter { video ->
         FilterEngine.evaluate(video, rules).allowed &&
             (query.isBlank() || (video.title + " " + video.channel + " " + video.description).contains(query, true)) &&
-            (category == "All" || video.category == category)
+            (apiKey.isNotBlank() || category == "All" || video.category == category)
     }
     val blockedCount = sourceVideos.count { !FilterEngine.evaluate(it, rules).allowed }
 
@@ -546,7 +546,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
                     Spacer(Modifier.weight(1f))
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
-                Text("CustomTube  ·  0.2.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
+                Text("CustomTube  ·  0.3.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
             }
         }
     }
