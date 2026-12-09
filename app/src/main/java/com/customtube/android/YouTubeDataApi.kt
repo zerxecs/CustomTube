@@ -8,6 +8,8 @@ import java.net.URLEncoder
 import java.net.URL
 import java.util.Locale
 
+data class VideoComment(val author: String, val text: String, val likes: String, val publishedAt: String)
+
 object YouTubeDataApi {
     private const val BASE = "https://www.googleapis.com/youtube/v3"
 
@@ -62,6 +64,24 @@ object YouTubeDataApi {
                 thumbnailUrl = thumbnail
             )
         }
+    }
+
+
+    suspend fun loadComments(apiKey: String, videoId: String): List<VideoComment> = withContext(Dispatchers.IO) {
+        require(apiKey.isNotBlank()) { "Connect your YouTube API key to load comments." }
+        val response = get("$BASE/commentThreads?part=snippet&videoId=${enc(videoId)}&maxResults=20&order=relevance&textFormat=plainText&key=${enc(apiKey)}")
+        val items = response.optJSONArray("items") ?: return@withContext emptyList()
+        (0 until items.length()).mapNotNull { index ->
+            val thread = items.optJSONObject(index) ?: return@mapNotNull null
+            val snippet = thread.optJSONObject("snippet")?.optJSONObject("topLevelComment")?.optJSONObject("snippet")
+                ?: return@mapNotNull null
+            VideoComment(
+                author = snippet.optString("authorDisplayName", "YouTube user"),
+                text = snippet.optString("textDisplay").ifBlank { snippet.optString("textOriginal") },
+                likes = snippet.optString("likeCount", "0"),
+                publishedAt = snippet.optString("publishedAt").take(10)
+            )
+        }.filter { it.text.isNotBlank() }
     }
 
     private fun get(url: String): JSONObject {
