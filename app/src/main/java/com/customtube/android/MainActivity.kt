@@ -3,16 +3,18 @@ package com.customtube.android
 import android.content.Context
 import android.app.Activity
 import android.view.View
-import android.view.ViewGroup
-import android.view.WindowManager
-import android.widget.FrameLayout
 import android.os.Bundle
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.webkit.WebChromeClient
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.media3.ui.AspectRatioFrameLayout
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.delay
@@ -447,6 +449,62 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
     var comments by remember(video.videoId) { mutableStateOf<List<VideoComment>>(emptyList()) }
     var commentsLoading by remember(video.videoId) { mutableStateOf(false) }
     var commentsError by remember(video.videoId) { mutableStateOf("") }
+    var playbackLoading by remember(video.videoId) { mutableStateOf(video.videoId.isNotBlank()) }
+    var playbackError by remember(video.videoId) { mutableStateOf("") }
+    var playbackQuality by remember(video.videoId) { mutableStateOf("") }
+
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val player = remember(video.videoId) {
+        val dataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(NewPipeStreamResolver.USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(mapOf("Referer" to "https://www.youtube.com/"))
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) playbackLoading = false
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                playbackLoading = false
+                playbackError = error.localizedMessage?.take(240)
+                    ?: "The video stream could not be played."
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    LaunchedEffect(video.videoId, player) {
+        if (video.videoId.isBlank()) {
+            playbackLoading = false
+            return@LaunchedEffect
+        }
+        playbackLoading = true
+        playbackError = ""
+        try {
+            val stream = NewPipeStreamResolver.resolve(video.videoId)
+            val mediaItemBuilder = MediaItem.Builder().setUri(stream.url)
+            stream.mimeType?.let { mediaItemBuilder.setMimeType(it) }
+            player.setMediaItem(mediaItemBuilder.build())
+            player.prepare()
+            player.playWhenReady = true
+            playbackQuality = stream.qualityLabel
+        } catch (error: Exception) {
+            playbackLoading = false
+            playbackError = error.message?.take(240)
+                ?: "Unable to resolve a playable stream for this video."
+        }
+    }
 
     LaunchedEffect(video.videoId, apiKey) {
         if (apiKey.isBlank() || video.videoId.isBlank()) return@LaunchedEffect
@@ -461,112 +519,105 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
         }
     }
 
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
     DisposableEffect(context) {
         val activity = context as? Activity
         val decor = activity?.window?.decorView
         val previousUi = decor?.systemUiVisibility ?: 0
         decor?.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        )
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            )
         onDispose { decor?.systemUiVisibility = previousUi }
     }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, "Back", tint = Color.White)
+            }
             Text("Now playing", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            if (playbackQuality.isNotBlank()) {
+                Text(playbackQuality, color = Muted, fontSize = 11.sp)
+            }
         }
+
         if (video.videoId.isNotBlank()) {
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().height(configuration.screenHeightDp.dp),
-                factory = { context ->
-                    WebView(context).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        // Keep WebView on its default hardware-accelerated compositing path.
-                        // Forcing a separate hardware layer can leave inline video black on some devices.
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.loadsImagesAutomatically = true
-                        settings.javaScriptCanOpenWindowsAutomatically = true
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        webViewClient = WebViewClient()
-                        webChromeClient = object : WebChromeClient() {
-                            private var fullscreenView: View? = null
-                            private var fullscreenCallback: CustomViewCallback? = null
-                            private var previousSystemUiVisibility: Int = 0
-
-                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                                if (view == null || fullscreenView != null) {
-                                    callback?.onCustomViewHidden()
-                                    return
-                                }
-                                val activity = context as? Activity ?: run {
-                                    callback?.onCustomViewHidden()
-                                    return
-                                }
-                                val decor = activity.window.decorView as ViewGroup
-                                previousSystemUiVisibility = decor.systemUiVisibility
-                                fullscreenView = view
-                                fullscreenCallback = callback
-                                this@apply.visibility = View.GONE
-                                decor.addView(view, ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                ))
-                                activity.window.setFlags(
-                                    WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                                    WindowManager.LayoutParams.FLAG_FULLSCREEN
-                                )
-                                decor.systemUiVisibility = (
-                                    View.SYSTEM_UI_FLAG_FULLSCREEN or
-                                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                )
-                            }
-
-                            override fun onHideCustomView() {
-                                val activity = context as? Activity
-                                val decor = activity?.window?.decorView as? ViewGroup
-                                fullscreenView?.let { decor?.removeView(it) }
-                                fullscreenView = null
-                                this@apply.visibility = View.VISIBLE
-                                decor?.systemUiVisibility = previousSystemUiVisibility
-                                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-                                fullscreenCallback?.onCustomViewHidden()
-                                fullscreenCallback = null
-                            }
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(configuration.screenHeightDp.dp)
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { viewContext ->
+                        PlayerView(viewContext).apply {
+                            player = player
+                            useController = true
+                            controllerShowTimeoutMs = 3500
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            keepScreenOn = true
                         }
-                        val appOrigin = "https://${context.packageName}"
-                        val embedUrl = "https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=0&enablejsapi=1&fs=1&origin=${appOrigin}"
-                        loadUrl(embedUrl, mapOf("Referer" to appOrigin))
+                    },
+                    update = { playerView ->
+                        if (playerView.player !== player) playerView.player = player
+                    }
+                )
+                if (playbackLoading) {
+                    LinearProgressIndicator(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        color = Accent,
+                        trackColor = Color.DarkGray
+                    )
+                }
+                if (playbackError.isNotBlank()) {
+                    Surface(
+                        Modifier.align(Alignment.Center).padding(22.dp),
+                        color = Color(0xEE202020),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Unable to play this video", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(playbackError, color = Color(0xFFFFC4C4), fontSize = 12.sp)
+                            Text(
+                                "Some videos may be unavailable to the extractor because of age, region, sign-in, or YouTube stream changes.",
+                                color = Muted,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
-            )
+            }
         } else {
-            Box(Modifier.fillMaxWidth().height(225.dp).background(video.color), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().height(225.dp).background(video.color),
+                contentAlignment = Alignment.Center
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.PlayCircle, null, tint = Color.White, modifier = Modifier.size(64.dp))
                     Text("DEMO VIDEO", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Connect YouTube to play live videos.", color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp)
                 }
             }
         }
+
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(video.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(video.channel + " · " + video.views + " · " + video.age, color = Muted, fontSize = 12.sp)
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(shape = CircleShape, color = CardBg) {
                     Text(video.channel.take(1).uppercase(), Modifier.padding(12.dp), color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -574,12 +625,19 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                 Text("Sign-in required", color = Muted, fontSize = 11.sp)
             }
             Spacer(Modifier.height(14.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CardBg).padding(12.dp)) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(CardBg).padding(12.dp)
+            ) {
                 Text(video.views + " · " + video.age, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
                 Text("Description", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(Modifier.height(5.dp))
-                Text(video.description.ifBlank { "No description provided by this creator." }, color = Color(0xFFE0E0E0), fontSize = 13.sp)
+                Text(
+                    video.description.ifBlank { "No description provided by this creator." },
+                    color = Color(0xFFE0E0E0),
+                    fontSize = 13.sp
+                )
             }
             Spacer(Modifier.height(20.dp))
             Text("Comments", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
@@ -591,7 +649,10 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                 else -> comments.forEach { comment ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF454545)), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF454545)),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(comment.author.take(1).uppercase(), color = Color.White, fontSize = 12.sp)
                             }
                             Spacer(Modifier.width(9.dp))
@@ -604,12 +665,10 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                     }
                 }
             }
-            if (video.videoId.isBlank()) Text("This is a sample item. Connect YouTube in You settings to browse and play live videos.", color = Color(0xFFFFD18B), fontSize = 12.sp)
             Spacer(Modifier.height(30.dp))
         }
     }
 }
-
 @Composable
 private fun ShortsScreen(videos: List<DemoVideo>, onClick: (DemoVideo) -> Unit) {
     if (videos.isEmpty()) {
@@ -687,7 +746,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
             }
         }
         item {
-            SettingsCard("About", "CustomTube · Version 0.9.2") {
+            SettingsCard("About", "CustomTube · Version 0.10.0") {
                 Text("A familiar video browsing experience with your own preferences.", color = Muted, fontSize = 12.sp)
                 TextButton(onClick = { infoDialog = "About" }) { Text("Learn more", color = Accent) }
             }
