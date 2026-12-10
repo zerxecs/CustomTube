@@ -452,6 +452,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
     var playbackLoading by remember(video.videoId) { mutableStateOf(video.videoId.isNotBlank()) }
     var playbackError by remember(video.videoId) { mutableStateOf("") }
     var playbackQuality by remember(video.videoId) { mutableStateOf("") }
+    var isFullscreen by remember(video.videoId) { mutableStateOf(false) }
 
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -519,23 +520,30 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
         }
     }
 
-    DisposableEffect(context) {
+    DisposableEffect(isFullscreen) {
         val activity = context as? Activity
         val decor = activity?.window?.decorView
         val previousUi = decor?.systemUiVisibility ?: 0
-        decor?.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            )
+        if (isFullscreen) {
+            decor?.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                )
+        } else {
+            decor?.systemUiVisibility = previousUi and
+                View.SYSTEM_UI_FLAG_FULLSCREEN.inv() and
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION.inv() and
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()
+        }
         onDispose { decor?.systemUiVisibility = previousUi }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(
+        if (!isFullscreen) Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -553,7 +561,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
             val exoPlayer = player
             Box(
                 Modifier.fillMaxWidth()
-                    .height(configuration.screenHeightDp.dp)
+                    .then(if (isFullscreen) Modifier.height(configuration.screenHeightDp.dp) else Modifier.aspectRatio(16f / 9f))
                     .background(Color.Black)
             ) {
                 AndroidView(
@@ -577,6 +585,17 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                         color = Accent,
                         trackColor = Color.DarkGray
+                    )
+                }
+                IconButton(
+                    onClick = { isFullscreen = !isFullscreen },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        .background(Color(0x99000000), CircleShape)
+                ) {
+                    Icon(
+                        if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        contentDescription = if (isFullscreen) "Exit fullscreen" else "Enter fullscreen",
+                        tint = Color.White
                     )
                 }
                 if (playbackError.isNotBlank()) {
@@ -610,7 +629,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
             }
         }
 
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        if (!isFullscreen) Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(video.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(video.channel + " · " + video.views + " · " + video.age, color = Muted, fontSize = 12.sp)
