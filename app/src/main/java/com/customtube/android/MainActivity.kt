@@ -470,7 +470,8 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                 factory = { context ->
                     WebView(context).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        // Keep WebView on its default hardware-accelerated compositing path.
+                        // Forcing a separate hardware layer can leave inline video black on some devices.
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = true
