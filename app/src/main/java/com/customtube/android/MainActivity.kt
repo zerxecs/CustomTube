@@ -48,12 +48,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Bg = Color(0xFF101010)
-private val CardBg = Color(0xFF202020)
-private val Muted = Color(0xFFAAAAAA)
-private val Accent = Color(0xFFFF4545)
-private val Green = Color(0xFF53C78A)
-
 data class DemoVideo(
     val id: String, val title: String, val channel: String, val description: String,
     val views: String, val age: String, val duration: String, val category: String, val color: Color,
@@ -119,10 +113,10 @@ private data class AppPalette(
 )
 
 private val DarkPalette = AppPalette(
-    Color(0xFF101010), Color(0xFF202020), TextPrimary, Color(0xFFAAAAAA), Color(0xFF444444)
+    Color(0xFF101010), Color(0xFF202020), Color.White, Color(0xFFAAAAAA), Color(0xFF444444)
 )
 private val LightPalette = AppPalette(
-    Color(0xFFF5F5F5), TextPrimary, Color(0xFF171717), Color(0xFF666666), Color(0xFFCCCCCC)
+    Color(0xFFF5F5F5), Color.White, Color(0xFF171717), Color(0xFF666666), Color(0xFFCCCCCC)
 )
 private val LocalAppPalette = androidx.compose.runtime.staticCompositionLocalOf { DarkPalette }
 private val Bg: Color @Composable get() = LocalAppPalette.current.background
@@ -138,7 +132,7 @@ private fun CustomTubeTheme(darkTheme: Boolean, content: @Composable () -> Unit)
     val palette = if (darkTheme) DarkPalette else LightPalette
     val scheme = if (darkTheme) {
         darkColorScheme(primary = Accent, secondary = Green, background = palette.background, surface = palette.surface,
-            onPrimary = TextPrimary, onBackground = palette.text, onSurface = palette.text)
+            onPrimary = Color.White, onBackground = palette.text, onSurface = palette.text)
     } else {
         lightColorScheme(primary = Accent, secondary = Color(0xFF168653), background = palette.background, surface = palette.surface,
             onPrimary = TextPrimary, onBackground = palette.text, onSurface = palette.text)
