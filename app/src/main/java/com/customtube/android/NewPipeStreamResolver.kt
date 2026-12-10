@@ -51,6 +51,22 @@ internal object NewPipeStreamResolver {
         val watchUrl = "https://www.youtube.com/watch?v=$videoId"
         val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
 
+        val subtitles = info.subtitles.mapNotNull { subtitle ->
+            val mime = subtitle.format?.mimeType
+            val subtitleUrl = subtitle.content
+            if (!subtitle.isUrl() || mime !in setOf("text/vtt", "application/ttml+xml", "text/srt") ||
+                !subtitleUrl.startsWith("https://")) {
+                null
+            } else {
+                ResolvedSubtitleTrack(
+                    url = subtitleUrl,
+                    mimeType = mime,
+                    languageTag = subtitle.languageTag,
+                    label = subtitle.name?.takeIf { it.isNotBlank() } ?: subtitle.displayLanguageName
+                )
+            }
+        }
+
         // Prefer a progressive stream with both video and audio. It avoids separate-track
         // synchronization and is the simplest native Media3 path.
         val progressive = info.videoStreams
@@ -64,22 +80,7 @@ internal object NewPipeStreamResolver {
                 url = progressive.content,
                 mimeType = null,
                 qualityLabel = progressive.resolution.ifBlank { "Progressive stream" },
-                subtitles = info.subtitles.mapNotNull { subtitle ->
-                    val format = subtitle.format
-                    val mime = format?.mimeType
-                    val subtitleUrl = subtitle.content
-                    if (!subtitle.isUrl() || mime !in setOf("text/vtt", "application/ttml+xml", "text/srt") ||
-                        !subtitleUrl.startsWith("https://")) {
-                        null
-                    } else {
-                        ResolvedSubtitleTrack(
-                            url = subtitleUrl,
-                            mimeType = mime,
-                            languageTag = subtitle.languageTag,
-                            label = subtitle.name?.takeIf { it.isNotBlank() } ?: subtitle.displayLanguageName
-                        )
-                    }
-                }
+                subtitles = subtitles
             )
         }
 
@@ -88,7 +89,8 @@ internal object NewPipeStreamResolver {
             return ResolvedPlaybackStream(
                 url = hlsUrl,
                 mimeType = "application/x-mpegURL",
-                qualityLabel = "HLS adaptive"
+                qualityLabel = "HLS adaptive",
+                subtitles = subtitles
             )
         }
 
@@ -97,7 +99,8 @@ internal object NewPipeStreamResolver {
             return ResolvedPlaybackStream(
                 url = dashUrl,
                 mimeType = "application/dash+xml",
-                qualityLabel = "DASH adaptive"
+                qualityLabel = "DASH adaptive",
+                subtitles = subtitles
             )
         }
 
