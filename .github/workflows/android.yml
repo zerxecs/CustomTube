@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, feature/native-player-gplv3 ]
+    branches: [ main, feature/native-player-gplv3, feature/android-tv-and-themes ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
