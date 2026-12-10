@@ -279,7 +279,12 @@ private fun CustomTubeApp(
                     onSmartTopic = { topic, enabled ->
                         smartTopics = if (enabled) smartTopics + topic else smartTopics - topic
                     },
-                    onPoliticsRegion = { politicsRegion = it },
+                    onPoliticsRegion = { region ->
+                        politicsRegion = region
+                        if (smartTopics.any { it.startsWith("politics:") }) {
+                            smartTopics = smartTopics.filterNot { it.startsWith("politics:") }.toSet() + "politics:$region"
+                        }
+                    },
                     onExit = { ownerRoom = false }
                 )
                 selectedVideo != null -> VideoDetails(selectedVideo!!, apiKey) { selectedVideo = null }
