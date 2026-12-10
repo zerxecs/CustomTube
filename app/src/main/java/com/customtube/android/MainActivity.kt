@@ -550,6 +550,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
         }
 
         if (video.videoId.isNotBlank()) {
+            val exoPlayer = player
             Box(
                 Modifier.fillMaxWidth()
                     .height(configuration.screenHeightDp.dp)
@@ -559,7 +560,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxSize(),
                     factory = { viewContext ->
                         PlayerView(viewContext).apply {
-                            player = player
+                            player = exoPlayer
                             useController = true
                             controllerShowTimeoutMs = 3500
                             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
@@ -568,7 +569,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                         }
                     },
                     update = { playerView ->
-                        if (playerView.player !== player) playerView.player = player
+                        if (playerView.player !== exoPlayer) playerView.player = exoPlayer
                     }
                 )
                 if (playbackLoading) {
