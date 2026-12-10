@@ -2,7 +2,7 @@
 
 CustomTube is an independent Android video browsing app with locally enforced metadata filters. It is not affiliated with YouTube or Google.
 
-## Version 0.10.0 — native playback
+## Phone app version 0.10.1 — native playback
 
 - YouTube Data API v3 supplies public video metadata, thumbnails, search results, and comments.
 - NewPipe Extractor resolves playable media streams from supported public video URLs.
@@ -23,7 +23,9 @@ The API key is saved locally in app preferences and is not sent to a CustomTube 
 
 ## Android TV app
 
-The repository also builds a separate **CustomTube TV** app from the `:tv` module. It has a remote-first 10-foot interface, landscape playback, D-pad focus navigation, its own package ID (`com.customtube.android.tv`), and its own local preferences/PIN/API key. It does not share settings or data with the phone app. Download the `customtube-tv-debug-apk` artifact from GitHub Actions to install it on an Android TV device.\n\nBoth apps support locally saved Light and Dark appearance settings. The YouTube API key is only editable inside each app's private Owner Control Room.\n\n## Native playback notes
+The repository also builds a separate **CustomTube TV** app from the `:tv` module. It has a remote-first 10-foot interface, landscape playback, D-pad focus navigation, its own package ID (`com.customtube.android.tv`), and its own local preferences/PIN/API key. It does not share settings or data with the phone app. Download the `customtube-tv-debug-apk` artifact from GitHub Actions to install it on an Android TV device.
+
+Both apps support locally saved Light and Dark appearance settings. The YouTube API key is only editable inside each app's private Owner Control Room.\n\n## Native playback notes
 
 - The YouTube Data API returns video metadata and IDs, not direct media URLs. NewPipe Extractor resolves supported public video streams; Media3 plays the resulting stream.
 - Stream availability is not guaranteed. YouTube changes its delivery systems, and some videos may fail to resolve or play due to age restrictions, regional restrictions, sign-in requirements, anti-bot checks, unavailable formats, or upstream changes.
@@ -61,7 +63,8 @@ Open the repository's **Actions** tab and download `customtube-debug-apk` (phone
 
 ## Owner control room
 
-- Open **You** → **Terms & policies** and tap the CustomTube version label seven times. YouTube API key settings are inside the unlocked room.
+- Phone: open **You** → **Terms & policies** and tap the CustomTube version label seven times. YouTube API key settings are inside the unlocked room.
+- TV: open **You** → tap the version label seven times. The TV app has its own PIN and API key settings.
 - First access creates a 4–12 digit PIN. Later access requires that PIN.
 - The PIN is stored as a salted PBKDF2-HMAC-SHA256 hash.
 - This is a casual-access barrier, not protection against a rooted device or app-data extraction.
