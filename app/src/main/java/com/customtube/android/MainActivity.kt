@@ -687,7 +687,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
             }
         }
         item {
-            SettingsCard("About", "CustomTube · Version 0.8.0") {
+            SettingsCard("About", "CustomTube · Version 0.9.2") {
                 Text("A familiar video browsing experience with your own preferences.", color = Muted, fontSize = 12.sp)
                 TextButton(onClick = { infoDialog = "About" }) { Text("Learn more", color = Accent) }
             }
@@ -708,7 +708,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
                     Spacer(Modifier.weight(1f))
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
-                Text("CustomTube  ·  0.8.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
+                Text("CustomTube  ·  0.9.2", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
             }
         }
     }
