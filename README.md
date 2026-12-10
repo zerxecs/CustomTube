@@ -16,7 +16,7 @@ CustomTube is an independent Android video browsing app with locally enforced me
 1. Create or select a project in [Google Cloud Console](https://console.cloud.google.com/).
 2. Enable **YouTube Data API v3**.
 3. Create an API key under **APIs & Services → Credentials**.
-4. Restrict the key to the Android app package `com.customtube.android` for phone, or `com.customtube.android.tv` for Android TV. Restrict each key to the matching app signing certificate (SHA-1). Restrict API access to YouTube Data API v3.
+4. Restrict each key to its app package (`com.customtube.android` for phone or `com.customtube.android.tv` for TV), the matching signing certificate SHA-1, and the YouTube Data API v3 only.
 5. Open CustomTube → **You** → tap the version label seven times → unlock the **Owner Control Room** → **YouTube connection**, paste the key, and tap **Connect YouTube**.
 
 The API key is saved locally in app preferences and is not sent to a CustomTube server. An Android API key is extractable from an installed app, so it must be restricted in Google Cloud. Search requests consume YouTube Data API quota.
@@ -25,7 +25,9 @@ The API key is saved locally in app preferences and is not sent to a CustomTube 
 
 The repository also builds a separate **CustomTube TV** app from the `:tv` module. It has a remote-first 10-foot interface, landscape playback, D-pad focus navigation, its own package ID (`com.customtube.android.tv`), and its own local preferences/PIN/API key. It does not share settings or data with the phone app. Download the `customtube-tv-debug-apk` artifact from GitHub Actions to install it on an Android TV device.
 
-Both apps support locally saved Light and Dark appearance settings. The YouTube API key is only editable inside each app's private Owner Control Room.\n\n## Native playback notes
+Both apps support locally saved Light and Dark appearance settings. The YouTube API key is only editable inside each app's private Owner Control Room.
+
+## Native playback notes
 
 - The YouTube Data API returns video metadata and IDs, not direct media URLs. NewPipe Extractor resolves supported public video streams; Media3 plays the resulting stream.
 - Stream availability is not guaranteed. YouTube changes its delivery systems, and some videos may fail to resolve or play due to age restrictions, regional restrictions, sign-in requirements, anti-bot checks, unavailable formats, or upstream changes.
