@@ -48,4 +48,34 @@ class FilterEngineTest {
     @Test fun blankKeywordNeverMatches() {
         assertFalse(FilterEngine.matches("anything here", "   "))
     }
+    @Test fun phoneSmartTopicAlsoBlocksTablets() {
+        val tablet = sample.copy(title = "Best Android tablet for students", description = "A tablet comparison.")
+        val result = FilterEngine.evaluate(tablet, FilterRules(emptyList(), blockedSmartTopics = setOf("phone")))
+        assertFalse(result.allowed)
+        assertTrue(result.matchedKeyword.orEmpty().contains("tablet"))
+    }
+
+    @Test fun aiSmartTopicBlocksRelatedConcepts() {
+        val aiVideo = sample.copy(title = "How large language models work", description = "An introduction to neural networks.")
+        val result = FilterEngine.evaluate(aiVideo, FilterRules(emptyList(), blockedSmartTopics = setOf("ai")))
+        assertFalse(result.allowed)
+    }
+
+    @Test fun philippinesPoliticsRuleBlocksLocalPoliticalContent() {
+        val politicsVideo = sample.copy(title = "Philippine election updates and Comelec briefing")
+        val result = FilterEngine.evaluate(politicsVideo, FilterRules(emptyList(), blockedSmartTopics = setOf("politics:PH")))
+        assertFalse(result.allowed)
+    }
+
+    @Test fun philippinesPoliticsRuleDoesNotBlockUnrelatedForeignPolitics() {
+        val politicsVideo = sample.copy(title = "United States presidential election analysis")
+        val result = FilterEngine.evaluate(politicsVideo, FilterRules(emptyList(), blockedSmartTopics = setOf("politics:PH")))
+        assertTrue(result.allowed)
+    }
+
+    @Test fun smartTopicAlsoBlocksSearchQueries() {
+        assertTrue(FilterEngine.isQueryBlocked("tablet review", FilterRules(emptyList(), blockedSmartTopics = setOf("phone"))))
+        assertTrue(FilterEngine.isQueryBlocked("pho", FilterRules(emptyList(), blockedSmartTopics = setOf("phone"))))
+    }
+
 }
