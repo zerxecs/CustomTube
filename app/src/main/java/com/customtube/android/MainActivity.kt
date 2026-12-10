@@ -787,7 +787,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
             }
         }
         item {
-            SettingsCard("About", "CustomTube · Version 0.10.0") {
+            SettingsCard("About", "CustomTube · Version 0.10.1") {
                 Text("A familiar video browsing experience with your own preferences.", color = Muted, fontSize = 12.sp)
                 TextButton(onClick = { infoDialog = "About" }) { Text("Learn more", color = Accent) }
             }
