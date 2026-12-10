@@ -67,7 +67,7 @@ object YouTubeDataApi {
             "Education" -> "27"
             else -> ""
         }
-        require(apiKey.isNotBlank()) { "Add a YouTube Data API key in You settings to load live videos." }
+        require(apiKey.isNotBlank()) { "Add a YouTube Data API key in the Owner Control Room to load live videos." }
         val ids = if (normalizedQuery.isBlank()) {
             val categoryParam = if (categoryId.isNotBlank()) "&videoCategoryId=$categoryId" else ""
             val response = get("$BASE/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=PH&maxResults=25$categoryParam&key=${enc(apiKey)}")
