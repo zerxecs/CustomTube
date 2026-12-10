@@ -1,9 +1,11 @@
 package com.customtube.android
 
 import android.content.Context
+import android.net.Uri
 import android.app.Activity
 import android.view.View
 import android.os.Bundle
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -452,6 +454,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
     var playbackLoading by remember(video.videoId) { mutableStateOf(video.videoId.isNotBlank()) }
     var playbackError by remember(video.videoId) { mutableStateOf("") }
     var playbackQuality by remember(video.videoId) { mutableStateOf("") }
+    var subtitleLabels by remember(video.videoId) { mutableStateOf<List<String>>(emptyList()) }
     var isFullscreen by remember(video.videoId) { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -496,6 +499,16 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
             val stream = NewPipeStreamResolver.resolve(video.videoId)
             val mediaItemBuilder = MediaItem.Builder().setUri(stream.url)
             stream.mimeType?.let { mediaItemBuilder.setMimeType(it) }
+            val subtitleConfigurations = stream.subtitles.map { subtitle ->
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
+                    .setMimeType(subtitle.mimeType)
+                    .setLanguage(subtitle.languageTag)
+                    .setLabel(subtitle.label)
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+            }
+            mediaItemBuilder.setSubtitleConfigurations(subtitleConfigurations)
+            subtitleLabels = stream.subtitles.map { it.label }
             player.setMediaItem(mediaItemBuilder.build())
             player.prepare()
             player.playWhenReady = true
@@ -633,6 +646,14 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
             Text(video.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(video.channel + " · " + video.views + " · " + video.age, color = Muted, fontSize = 12.sp)
+            if (subtitleLabels.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Subtitles available: " + subtitleLabels.distinct().joinToString(", "), color = Muted, fontSize = 11.sp)
+                Text("Choose captions from the player controls.", color = Muted, fontSize = 10.sp)
+            } else if (video.videoId.isNotBlank() && !playbackLoading && playbackError.isBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text("No subtitle tracks were provided for this video.", color = Muted, fontSize = 11.sp)
+            }
             Spacer(Modifier.height(14.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
