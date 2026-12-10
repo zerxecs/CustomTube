@@ -560,7 +560,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxSize(),
                     factory = { viewContext ->
                         PlayerView(viewContext).apply {
-                            player = exoPlayer
+                            this.player = exoPlayer
                             useController = true
                             controllerShowTimeoutMs = 3500
                             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
