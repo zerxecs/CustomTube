@@ -135,7 +135,7 @@ private fun CustomTubeTheme(darkTheme: Boolean, content: @Composable () -> Unit)
             onPrimary = Color.White, onBackground = palette.text, onSurface = palette.text)
     } else {
         lightColorScheme(primary = Accent, secondary = Color(0xFF168653), background = palette.background, surface = palette.surface,
-            onPrimary = TextPrimary, onBackground = palette.text, onSurface = palette.text)
+            onPrimary = Color.White, onBackground = palette.text, onSurface = palette.text)
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalAppPalette provides palette) {
         MaterialTheme(colorScheme = scheme, content = content)
@@ -281,7 +281,7 @@ private fun CustomTubeApp(
             }
         },
         bottomBar = {
-            if (selectedVideo == null) NavigationBar(containerColor = Color(0xFF181818)) {
+            if (selectedVideo == null) NavigationBar(containerColor = CardBg) {
                 val entries = listOf(
                     "Home" to Icons.Default.Home,
                     "Shorts" to Icons.Default.Bolt,
@@ -296,7 +296,7 @@ private fun CustomTubeApp(
                         label = { Text(name, fontSize = 10.sp) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = TextPrimary, selectedTextColor = TextPrimary,
-                            indicatorColor = Color(0xFF383838), unselectedIconColor = Muted, unselectedTextColor = Muted
+                            indicatorColor = CardBg, unselectedIconColor = Muted, unselectedTextColor = Muted
                         )
                     )
                 }
@@ -813,7 +813,7 @@ private fun SettingsScreen(darkTheme: Boolean, onThemeChange: (Boolean) -> Unit,
                     Spacer(Modifier.weight(1f))
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
-                Text("CustomTube  ·  0.9.2", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
+                Text("CustomTube  ·  0.10.1", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
             }
         }
     }
