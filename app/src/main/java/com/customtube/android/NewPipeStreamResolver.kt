@@ -11,10 +11,18 @@ import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
+internal data class ResolvedSubtitleTrack(
+    val url: String,
+    val mimeType: String,
+    val languageTag: String,
+    val label: String
+)
+
 internal data class ResolvedPlaybackStream(
     val url: String,
     val mimeType: String?,
-    val qualityLabel: String
+    val qualityLabel: String,
+    val subtitles: List<ResolvedSubtitleTrack> = emptyList()
 )
 
 /**
@@ -55,7 +63,23 @@ internal object NewPipeStreamResolver {
             return ResolvedPlaybackStream(
                 url = progressive.content,
                 mimeType = null,
-                qualityLabel = progressive.resolution.ifBlank { "Progressive stream" }
+                qualityLabel = progressive.resolution.ifBlank { "Progressive stream" },
+                subtitles = info.subtitles.mapNotNull { subtitle ->
+                    val format = subtitle.format
+                    val mime = format?.mimeType
+                    val subtitleUrl = subtitle.content
+                    if (!subtitle.isUrl() || mime !in setOf("text/vtt", "application/ttml+xml", "text/srt") ||
+                        !subtitleUrl.startsWith("https://")) {
+                        null
+                    } else {
+                        ResolvedSubtitleTrack(
+                            url = subtitleUrl,
+                            mimeType = mime,
+                            languageTag = subtitle.languageTag,
+                            label = subtitle.name?.takeIf { it.isNotBlank() } ?: subtitle.displayLanguageName
+                        )
+                    }
+                }
             )
         }
 
