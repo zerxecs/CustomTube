@@ -54,7 +54,7 @@ internal object NewPipeStreamResolver {
         val subtitles = info.subtitles.mapNotNull { subtitle ->
             val mime = subtitle.format?.mimeType
             val subtitleUrl = subtitle.content
-            if (!subtitle.isUrl() || mime !in setOf("text/vtt", "application/ttml+xml", "text/srt") ||
+            if (!subtitle.isUrl() || mime == null || mime !in setOf("text/vtt", "application/ttml+xml", "text/srt") ||
                 !subtitleUrl.startsWith("https://")) {
                 null
             } else {
