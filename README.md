@@ -32,7 +32,7 @@ The API key is saved locally in app preferences and is not sent to a CustomTube 
 
 ## Licensing
 
-CustomTube is distributed under **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. See [LICENSE](LICENSE).
+CustomTube is distributed under **GNU General Public License version 3 only (GPL-3.0-only)**. See [LICENSE](LICENSE).
 
 CustomTube includes NewPipe Extractor v0.27.1, also licensed under GPL-3.0-or-later. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and dependency details. Media3 and AndroidX dependencies retain their respective upstream licenses.
 
