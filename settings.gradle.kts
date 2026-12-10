@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "CustomTube"
-include(":app")
+include(":app", ":tv")
