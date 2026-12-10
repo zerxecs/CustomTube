@@ -78,15 +78,19 @@ class MainActivity : ComponentActivity() {
                     prefs.getBoolean("filter_channel", true),
                     prefs.getBoolean("filter_description", true),
                     prefs.getBoolean("partial_matching", false),
+                    prefs.getStringSet("smart_blocked_topics", emptySet())?.toSet() ?: emptySet(),
+                    prefs.getString("politics_region", "PH") ?: "PH",
                     prefs.getString("youtube_api_key", "").orEmpty(),
                     prefs
-                ) { words, title, channel, description, partial ->
+                ) { words, title, channel, description, partial, smartTopics, politicsRegion ->
                     prefs.edit()
                         .putStringSet("blocked_keywords", words.toSet())
                         .putBoolean("filter_title", title)
                         .putBoolean("filter_channel", channel)
                         .putBoolean("filter_description", description)
                         .putBoolean("partial_matching", partial)
+                        .putStringSet("smart_blocked_topics", smartTopics)
+                        .putString("politics_region", politicsRegion)
                         .apply()
                 }
             }
@@ -112,15 +116,19 @@ private fun CustomTubeApp(
     initialChannel: Boolean,
     initialDescription: Boolean,
     initialPartial: Boolean,
+    initialSmartTopics: Set<String>,
+    initialPoliticsRegion: String,
     initialApiKey: String,
     ownerPrefs: android.content.SharedPreferences,
-    onSave: (List<String>, Boolean, Boolean, Boolean, Boolean) -> Unit
+    onSave: (List<String>, Boolean, Boolean, Boolean, Boolean, Set<String>, String) -> Unit
 ) {
     val keywords = remember { mutableStateListOf<String>().apply { addAll(initialKeywords) } }
     var titleEnabled by remember { mutableStateOf(initialTitle) }
     var channelEnabled by remember { mutableStateOf(initialChannel) }
     var descriptionEnabled by remember { mutableStateOf(initialDescription) }
     var partial by remember { mutableStateOf(initialPartial) }
+    var smartTopics by remember { mutableStateOf(initialSmartTopics) }
+    var politicsRegion by remember { mutableStateOf(initialPoliticsRegion) }
     var tab by remember { mutableStateOf("Home") }
     var refreshCounter by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
@@ -137,7 +145,7 @@ private fun CustomTubeApp(
     var ownerRoom by remember { mutableStateOf(false) }
     var termsTapCount by remember { mutableIntStateOf(0) }
 
-    val rules = FilterRules(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
+    val rules = FilterRules(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial, smartTopics, politicsRegion)
     LaunchedEffect(apiKey, tab, query, category, refreshCounter) {
         if (apiKey.isBlank() || tab !in listOf("Home", "Search")) {
             apiLoading = false
@@ -162,7 +170,7 @@ private fun CustomTubeApp(
             val word = blocked.trim().lowercase()
             word.isNotBlank() && (word.startsWith(token.lowercase()) || token.lowercase().startsWith(word))
         }
-    }
+    } || FilterEngine.isQueryBlocked(query, rules)
     val filtered = if (queryBlocked) emptyList() else sourceVideos.filter { video ->
         FilterEngine.evaluate(video, rules).allowed &&
             (query.isBlank() || (video.title + " " + video.channel + " " + video.description).contains(query, true)) &&
@@ -170,8 +178,8 @@ private fun CustomTubeApp(
     }
     val blockedCount = sourceVideos.count { !FilterEngine.evaluate(it, rules).allowed }
 
-    LaunchedEffect(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial) {
-        onSave(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial)
+    LaunchedEffect(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial, smartTopics, politicsRegion) {
+        onSave(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial, smartTopics, politicsRegion)
     }
 
     Scaffold(
@@ -258,7 +266,7 @@ private fun CustomTubeApp(
         Box(Modifier.fillMaxSize().padding(padding)) {
             when {
                 ownerRoom -> OwnerControlRoom(
-                    keywords, titleEnabled, channelEnabled, descriptionEnabled, partial, blockedCount,
+                    keywords, titleEnabled, channelEnabled, descriptionEnabled, partial, blockedCount, smartTopics, politicsRegion,
                     onRemove = { keywords.remove(it) },
                     onAdd = { word ->
                         val clean = word.trim().lowercase()
@@ -268,6 +276,10 @@ private fun CustomTubeApp(
                     onChannel = { channelEnabled = it },
                     onDescription = { descriptionEnabled = it },
                     onPartial = { partial = it },
+                    onSmartTopic = { topic, enabled ->
+                        smartTopics = if (enabled) smartTopics + topic else smartTopics - topic
+                    },
+                    onPoliticsRegion = { politicsRegion = it },
                     onExit = { ownerRoom = false }
                 )
                 selectedVideo != null -> VideoDetails(selectedVideo!!, apiKey) { selectedVideo = null }
@@ -373,17 +385,7 @@ private fun VideoFeed(
             Column(Modifier.fillMaxWidth().padding(15.dp)) {
                 Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 Text(subtitle, color = Muted, fontSize = 12.sp)
-                if (blockedCount > 0) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF193126)).padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Shield, null, tint = Green, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(blockedCount.toString() + " sample videos hidden by your rules", color = Color(0xFFBDE8D0), fontSize = 12.sp)
-                    }
-                }
+
             }
         }
         if (videos.isEmpty()) {
@@ -656,7 +658,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
             }
         }
         item {
-            SettingsCard("About", "CustomTube · Version 0.6.0") {
+            SettingsCard("About", "CustomTube · Version 0.8.0") {
                 Text("A familiar video browsing experience with your own preferences.", color = Muted, fontSize = 12.sp)
                 TextButton(onClick = { infoDialog = "About" }) { Text("Learn more", color = Accent) }
             }
@@ -677,7 +679,7 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
                     Spacer(Modifier.weight(1f))
                     Icon(Icons.Default.ChevronRight, null, tint = Muted)
                 }
-                Text("CustomTube  ·  0.6.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
+                Text("CustomTube  ·  0.8.0", Modifier.fillMaxWidth().clickable { onOpenOwnerGate() }.padding(top = 12.dp, bottom = 3.dp), color = Color(0xFF666666), fontSize = 10.sp)
             }
         }
     }
@@ -696,9 +698,11 @@ private fun SettingsScreen(apiKey: String, onSaveApiKey: (String) -> Unit, onOpe
 @Composable
 private fun OwnerControlRoom(
     keywords: List<String>, titleEnabled: Boolean, channelEnabled: Boolean, descriptionEnabled: Boolean,
-    partial: Boolean, blockedCount: Int, onRemove: (String) -> Unit, onAdd: (String) -> Unit,
+    partial: Boolean, blockedCount: Int, smartTopics: Set<String>, politicsRegion: String,
+    onRemove: (String) -> Unit, onAdd: (String) -> Unit,
     onTitle: (Boolean) -> Unit, onChannel: (Boolean) -> Unit, onDescription: (Boolean) -> Unit,
-    onPartial: (Boolean) -> Unit, onExit: () -> Unit
+    onPartial: (Boolean) -> Unit, onSmartTopic: (String, Boolean) -> Unit,
+    onPoliticsRegion: (String) -> Unit, onExit: () -> Unit
 ) {
     var newWord by remember { mutableStateOf("") }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -737,6 +741,23 @@ private fun OwnerControlRoom(
                     Spacer(Modifier.width(6.dp))
                     Text("Add restriction")
                 }
+            }
+        }
+        item {
+            SettingsCard("Smart topic filters", "Block connected topics and related concepts, not only exact words.") {
+                SettingSwitch("Phone ecosystem (phones, smartphones, tablets, iPads)", "phone" in smartTopics) { onSmartTopic("phone", it) }
+                SettingSwitch("AI & machine learning (generative AI, chatbots, LLMs, neural networks)", "ai" in smartTopics) { onSmartTopic("ai", it) }
+                SettingSwitch("Politics", smartTopics.any { it.startsWith("politics:") }) { enabled ->
+                    onSmartTopic("politics:$politicsRegion", enabled)
+                }
+                if (smartTopics.any { it.startsWith("politics:") }) {
+                    Text("Politics region", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = politicsRegion == "PH", onClick = { onPoliticsRegion("PH") }, label = { Text("Philippines") })
+                        FilterChip(selected = politicsRegion == "GLOBAL", onClick = { onPoliticsRegion("GLOBAL") }, label = { Text("Global") })
+                    }
+                }
+                Text("Topic matching checks video titles, channel names and descriptions. It does not inspect video frames or audio.", color = Muted, fontSize = 11.sp)
             }
         }
         item {
