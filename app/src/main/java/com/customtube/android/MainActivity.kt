@@ -171,12 +171,17 @@ private fun CustomTubeApp(
             word.isNotBlank() && (word.startsWith(token.lowercase()) || token.lowercase().startsWith(word))
         }
     } || FilterEngine.isQueryBlocked(query, rules)
-    val filtered = if (queryBlocked) emptyList() else sourceVideos.filter { video ->
-        FilterEngine.evaluate(video, rules).allowed &&
-            (query.isBlank() || (video.title + " " + video.channel + " " + video.description).contains(query, true)) &&
-            (apiKey.isNotBlank() || category == "All" || video.category == category)
+    // Cache derived feed data between unrelated Compose recompositions.
+    val filtered = remember(sourceVideos, queryBlocked, rules, query, apiKey, category) {
+        if (queryBlocked) emptyList() else sourceVideos.filter { video ->
+            FilterEngine.evaluate(video, rules).allowed &&
+                (query.isBlank() || (video.title + " " + video.channel + " " + video.description).contains(query, true)) &&
+                (apiKey.isNotBlank() || category == "All" || video.category == category)
+        }
     }
-    val blockedCount = sourceVideos.count { !FilterEngine.evaluate(it, rules).allowed }
+    val blockedCount = remember(sourceVideos, rules) {
+        sourceVideos.count { !FilterEngine.evaluate(it, rules).allowed }
+    }
 
     LaunchedEffect(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial, smartTopics, politicsRegion) {
         onSave(keywords.toList(), titleEnabled, channelEnabled, descriptionEnabled, partial, smartTopics, politicsRegion)
