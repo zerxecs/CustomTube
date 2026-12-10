@@ -11,6 +11,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebChromeClient
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.delay
@@ -190,7 +192,7 @@ private fun CustomTubeApp(
     Scaffold(
         containerColor = Bg,
         topBar = {
-            Column(Modifier.background(Bg)) {
+            if (selectedVideo == null) Column(Modifier.background(Bg)) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -246,7 +248,7 @@ private fun CustomTubeApp(
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF181818)) {
+            if (selectedVideo == null) NavigationBar(containerColor = Color(0xFF181818)) {
                 val entries = listOf(
                     "Home" to Icons.Default.Home,
                     "Shorts" to Icons.Default.Bolt,
@@ -459,6 +461,22 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
         }
     }
 
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    DisposableEffect(context) {
+        val activity = context as? Activity
+        val decor = activity?.window?.decorView
+        val previousUi = decor?.systemUiVisibility ?: 0
+        decor?.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        )
+        onDispose { decor?.systemUiVisibility = previousUi }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
@@ -466,7 +484,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
         }
         if (video.videoId.isNotBlank()) {
             AndroidView(
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                modifier = Modifier.fillMaxWidth().height(configuration.screenHeightDp.dp),
                 factory = { context ->
                     WebView(context).apply {
                         setBackgroundColor(android.graphics.Color.BLACK)
@@ -474,7 +492,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                         // Forcing a separate hardware layer can leave inline video black on some devices.
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = true
+                        settings.mediaPlaybackRequiresUserGesture = false
                         settings.loadsImagesAutomatically = true
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         settings.allowFileAccess = false
@@ -530,7 +548,7 @@ private fun VideoDetails(video: DemoVideo, apiKey: String, onBack: () -> Unit) {
                             }
                         }
                         val appOrigin = "https://${context.packageName}"
-                        val embedUrl = "https://www.youtube.com/embed/${video.videoId}?playsinline=1&enablejsapi=1&origin=${appOrigin}"
+                        val embedUrl = "https://www.youtube.com/embed/${video.videoId}?autoplay=1&playsinline=0&enablejsapi=1&fs=1&origin=${appOrigin}"
                         loadUrl(embedUrl, mapOf("Referer" to appOrigin))
                     }
                 }
